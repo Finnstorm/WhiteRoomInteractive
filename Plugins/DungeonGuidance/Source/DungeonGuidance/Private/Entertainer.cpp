@@ -1,4 +1,5 @@
 #include "Entertainer.h"
+#include "SignatureAbilities.h"
 #include "CombatEffects.h"
 #include "BountyHunter.h"
 #include "Animation/AnimInstance.h"
@@ -118,7 +119,7 @@ FEntertainerStats UEntertainerComponent::CalculateStats(const UEntertainerSettin
     FEntertainerStats R;
     if (!S)
         return R;
-    R.Equipped = Equipped;
+    R.Equipped = Equipped || USignatureAbilityLibrary::CanUseBothSignatures(IDs);
     R.Cost = S->Cost;
     R.Cooldown = S->Cooldown;
     R.Windup = S->Windup;

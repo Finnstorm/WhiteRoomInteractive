@@ -6,6 +6,7 @@
 #include "Engine/SCS_Node.h"
 #include "Engine/StaticMesh.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/ActorComponent.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraphSchema_K2.h"
 #include "K2Node_CallFunction.h"
@@ -82,6 +83,87 @@ void SpliceFX(UEdGraphPin *Exec, UK2Node_CallFunction *C)
 }
 } // namespace
 #endif
+FString UProgressEnemyEditorLibrary::InstallPlayerHealthRefresh()
+{
+#if WITH_EDITOR
+    FString Report;int32 Hooks=0;
+    auto* Library=LoadClass<UObject>(nullptr,TEXT("/Script/DungeonGuidance.PlayerHealthPresentationLibrary"));
+    if(!Library)return TEXT("FAIL health presentation library missing");
+    const auto* Schema=GetDefault<UEdGraphSchema_K2>();
+    for(const TCHAR* Path:{TEXT("/Game/Blueprints/CombatSystem/Health/AC_PlayerHealth"),TEXT("/Game/Blueprints/Agents/Player-Agent/BP_FirstPersonCharacter")})
+    {
+        auto* BP=LoadObject<UBlueprint>(nullptr,Path);if(!BP)return TEXT("FAIL missing player health asset");
+        TArray<UEdGraph*> Graphs;BP->GetAllGraphs(Graphs);
+        const bool Component=BP->GeneratedClass->IsChildOf(UActorComponent::StaticClass());
+        for(auto* G:Graphs)
+        {
+            const auto Nodes=G->Nodes;
+            for(auto N:Nodes)
+            {
+                auto* Set=Cast<UK2Node_VariableSet>(N);
+                if(!Set||Set->VariableReference.GetMemberName()!=TEXT("CurrentHealth")||AlreadyFX(Set->GetThenPin(),TEXT("RefreshPlayerHealth")))continue;
+                auto* Refresh=NewObject<UK2Node_CallFunction>(G);G->AddNode(Refresh,false,false);Refresh->CreateNewGuid();
+                Refresh->SetFromFunction(Library->FindFunctionByName(TEXT("RefreshPlayerHealth")));Refresh->AllocateDefaultPins();
+                Refresh->NodeComment=TEXT("Refresh health fill/tint after damage, healing, initialization and max-HP clamping");
+                auto* Self=NewObject<UK2Node_Self>(G);G->AddNode(Self,false,false);Self->CreateNewGuid();Self->AllocateDefaultPins();
+                UEdGraphPin* Player=Self->FindPinChecked(TEXT("self"));
+                if(Component)
+                {
+                    auto* Owner=NewObject<UK2Node_CallFunction>(G);G->AddNode(Owner,false,false);Owner->CreateNewGuid();
+                    Owner->SetFromFunction(UActorComponent::StaticClass()->FindFunctionByName(TEXT("GetOwner")));Owner->AllocateDefaultPins();
+                    Schema->TryCreateConnection(Player,Owner->FindPinChecked(TEXT("self")));Player=Owner->GetReturnValuePin();
+                }
+                if(!Schema->TryCreateConnection(Player,Refresh->FindPinChecked(TEXT("Player"))))return TEXT("FAIL health refresh player connection");
+                SpliceFX(Set->GetThenPin(),Refresh);++Hooks;
+            }
+        }
+        if(!CompileFX(BP,Report))return TEXT("FAIL health refresh compile\n")+Report;
+    }
+    auto* HUD=LoadObject<UBlueprint>(nullptr,TEXT("/Game/MenuUI/IngameHUD"));
+    if(!HUD)return TEXT("FAIL HUD missing");
+    TArray<UEdGraph*> HUDGraphs;HUD->GetAllGraphs(HUDGraphs);
+    for(auto* G:HUDGraphs)for(auto N:G->Nodes)
+        if(auto* Get=Cast<UK2Node_VariableGet>(N))
+        {
+            if(Get->NodeComment.Contains(TEXT("HealthStressBindingV2")))continue;
+            const FName Old=Get->VariableReference.GetMemberName();
+            if(Old!=TEXT("Image")&&Old!=TEXT("Image_93"))continue;
+            auto* Pin=Get->FindPin(Old);if(!Pin)continue;
+            const auto Targets=Pin->LinkedTo;Pin->BreakAllPinLinks();
+            const FName New=Old==TEXT("Image")?TEXT("Image_93"):TEXT("Image");
+            Get->VariableReference.SetSelfMember(New);Pin->PinName=New;Pin->PinFriendlyName=FText::FromName(New);
+            for(auto* Target:Targets)if(!Schema->TryCreateConnection(Pin,Target))return TEXT("FAIL HUD bar reconnection");
+            Get->NodeComment=TEXT("HealthStressBindingV2: top Health uses HP; bottom Stress uses insanity");
+        }
+    if(!CompileFX(HUD,Report))return TEXT("FAIL HUD compile\n")+Report;
+    auto* Combat=LoadObject<UBlueprint>(nullptr,TEXT("/Game/Blueprints/CombatSystem/Combat/AC_CombatSystem"));
+    if(!Combat)return TEXT("FAIL player melee component missing");
+    auto* Events=LoadClass<UObject>(nullptr,TEXT("/Script/DungeonGuidance.EntertainerCombatEvents"));
+    TArray<UEdGraph*> CombatGraphs;Combat->GetAllGraphs(CombatGraphs);
+    for(auto* G:CombatGraphs)
+    {
+        const auto Nodes=G->Nodes;
+        for(auto N:Nodes)if(auto* Damage=Cast<UK2Node_CallFunction>(N))
+            if(Damage->FunctionReference.GetMemberName()==TEXT("ApplyPointDamage"))
+            {
+                bool Already=false;for(auto* L:Damage->GetExecPin()->LinkedTo)if(auto* C=Cast<UK2Node_CallFunction>(L->GetOwningNode()))Already|=C->FunctionReference.GetMemberName()==TEXT("SetDamageSource");
+                if(Already)continue;
+                auto* Source=NewObject<UK2Node_CallFunction>(G);G->AddNode(Source,false,false);Source->CreateNewGuid();Source->SetFromFunction(Events->FindFunctionByName(TEXT("SetDamageSource")));Source->AllocateDefaultPins();
+                Source->NodeComment=TEXT("Attribute actual melee kills to their player for upgrade-gated taser ammo refunds");
+                Source->FindPinChecked(TEXT("Category"))->DefaultValue=TEXT("Melee");
+                for(const auto& Pair:TArray<TPair<FName,FName>>{{TEXT("DamagedActor"),TEXT("Enemy")},{TEXT("DamageCauser"),TEXT("Source")}})
+                    for(auto* Linked:Damage->FindPinChecked(Pair.Key)->LinkedTo)
+                        if(!Schema->TryCreateConnection(Linked,Source->FindPinChecked(Pair.Value)))return TEXT("FAIL melee attribution data connection");
+                auto* Exec=Damage->GetExecPin();const auto Previous=Exec->LinkedTo;Exec->BreakAllPinLinks();
+                for(auto* L:Previous)Schema->TryCreateConnection(L,Source->GetExecPin());Schema->TryCreateConnection(Source->GetThenPin(),Exec);
+            }
+    }
+    if(!CompileFX(Combat,Report))return TEXT("FAIL melee attribution compile\n")+Report;
+    return FString::Printf(TEXT("PASS installed %d health presentation refresh hooks, corrected HUD bar targets and melee kill attribution\n"),Hooks)+Report;
+#else
+    return TEXT("Editor only");
+#endif
+}
 FString UProgressEnemyEditorLibrary::InstallCombatEffects()
 {
 #if WITH_EDITOR

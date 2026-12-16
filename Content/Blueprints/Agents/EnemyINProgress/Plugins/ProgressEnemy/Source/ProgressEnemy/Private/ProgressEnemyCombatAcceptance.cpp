@@ -69,7 +69,8 @@ void AProgressEnemyCombatAcceptance::Setup()
     }
     BlueprintFamily = FParse::Param(FCommandLine::Get(), TEXT("EnemyCombatAcceptanceBlueprint"));
     FinisherMode = FParse::Param(FCommandLine::Get(), TEXT("EnemyFinisherAcceptance"));
-    Folder = FPaths::ProjectSavedDir() / (FinisherMode?TEXT("EnemyFinishers"):TEXT("EnemyCombatAcceptance")) /
+    HealthAmmoMode = FParse::Param(FCommandLine::Get(), TEXT("HealthAmmoAcceptance"));
+    Folder = FPaths::ProjectSavedDir() / (HealthAmmoMode?TEXT("HealthAmmo"):FinisherMode?TEXT("EnemyFinishers"):TEXT("EnemyCombatAcceptance")) /
              (BlueprintFamily ? TEXT("Blueprint") : TEXT("Native"));
     IFileManager::Get().MakeDirectory(*Folder, true);
     Report = FString::Printf(TEXT("Standalone rendered game: %s enemy family\n"),
@@ -84,8 +85,7 @@ void AProgressEnemyCombatAcceptance::Setup()
     auto *SanityClass = LoadClass<AActor>(nullptr, TEXT("/Game/ShaderMats/Sanity.Sanity_C"));
     TArray<AActor *> Managers;
     UGameplayStatics::GetAllActorsOfClass(this, SanityClass, Managers);
-    for (auto *A : Managers)
-        A->Destroy();
+    if(!FinisherMode&&!HealthAmmoMode)for (auto *A : Managers)A->Destroy();
     auto *GI = GetGameInstance();
     auto *SlotProperty = FindFProperty<FStrProperty>(GI->GetClass(), TEXT("Slot Name"));
     if (!SlotProperty || !SlotProperty->GetPropertyValue_InContainer(GI).StartsWith(TEXT("Codex_EnemyFixSmoke_")))
@@ -174,7 +174,7 @@ void AProgressEnemyCombatAcceptance::Setup()
         T->SetText(FText::FromString(FString(RoleName(I)) + TEXT(" | waiting")));
         Labels.Add(T);
     }
-    if(!FinisherMode)UWidgetLayoutLibrary::RemoveAllWidgets(this);
+    if(!FinisherMode&&!HealthAmmoMode)UWidgetLayoutLibrary::RemoveAllWidgets(this);
     Ready = true;
     FTimerHandle H;
     GetWorldTimerManager().SetTimer(H, this, &AProgressEnemyCombatAcceptance::StartStage, 1.f, false);
@@ -269,6 +269,7 @@ bool AProgressEnemyCombatAcceptance::Attack(ACharacter *E, int32 Type)
 void AProgressEnemyCombatAcceptance::StartStage()
 {
 #if WITH_EDITOR
+    if(HealthAmmoMode){StartHealthAmmoStage();return;}
     if(FinisherMode){StartFinisherStage();return;}
     if (Done)
         return;
@@ -332,6 +333,7 @@ void AProgressEnemyCombatAcceptance::Tick(float Delta)
     if (!Ready || Done || Stage < 0)
         return;
     StageTime += Delta;
+    if(HealthAmmoMode){TickHealthAmmoStage();return;}
     if(FinisherMode){TickFinisherStage();return;}
     TickStage(Delta);
 #endif

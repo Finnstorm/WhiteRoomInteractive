@@ -1,4 +1,5 @@
 #include "BountyHunter.h"
+#include "SignatureAbilities.h"
 #include "CombatEffects.h"
 #include "Entertainer.h"
 #include "Animation/AnimInstance.h"
@@ -65,6 +66,7 @@ UActorComponent *EnemyHealth(AActor *Actor)
 }
 bool Armed(AActor *Target)
 {
+    if(!IsValid(Target))return false;
     if (Target->ActorHasTag(TEXT("StunGunCarrier")))
         return true;
     if (auto *C = Target->FindComponentByClass<UBountyHunterTargetComponent>())
@@ -238,7 +240,7 @@ FBountyHunterStats UBountyHunterComponent::CalculateStats(const UBountyHunterSet
     FBountyHunterStats R;
     if (!S)
         return R;
-    R.Equipped = Equipped;
+    R.Equipped = Equipped || USignatureAbilityLibrary::CanUseBothSignatures(IDs);
     R.MaxBullets = S->BaseBullets;
     float DamageBonus = 0, CooldownReduction = 0, WindupReduction = 0, SpeedBonus = 0, RangeBonus = 0,
           DurationBonus = 0, BlastBonus = 0, KnockBonus = 0;
@@ -557,8 +559,12 @@ void UBountyHunterComponent::EndPlay(EEndPlayReason::Type Reason)
 }
 void UBountyHunterComponent::RefundTaserKill(AActor *Enemy)
 {
-    if (Stats.Equipped && Stats.KillRefund && Armed(Enemy))
-        Bullets = FMath::Min(Bullets + 1, Stats.MaxBullets);
+    if(!GetOwner()||!GetOwner()->HasAuthority()||!IsValid(Enemy)||!Armed(Enemy))return;
+    auto* Health=EnemyHealth(Enemy);
+    if(!Health||ReadNumber(Health,TEXT("CurrentHealth"))>0)return;
+    RefreshUpgrades();
+    if (Stats.Unlocked && Stats.Equipped && Stats.KillRefund)
+        Bullets = FMath::Clamp(Bullets + 1, 0, Stats.MaxBullets);
 }
 bool UBountyHunterComponent::DamageEnemy(AActor *Target, float Damage, const FHitResult &Hit)
 {

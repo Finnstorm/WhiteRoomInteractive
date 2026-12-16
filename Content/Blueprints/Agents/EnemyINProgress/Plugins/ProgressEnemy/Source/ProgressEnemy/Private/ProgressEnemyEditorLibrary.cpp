@@ -34,6 +34,10 @@
 #include "AnimGraphNode_Slot.h"
 #include "AnimGraphNode_BlendSpacePlayer.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Blueprint/WidgetBlueprintGeneratedClass.h"
+#include "Blueprint/WidgetTree.h"
+#include "Components/Widget.h"
+#include "Components/PanelSlot.h"
 #include "UObject/SavePackage.h"
 #include "Misc/PackageName.h"
 #endif
@@ -45,6 +49,19 @@ FString UProgressEnemyEditorLibrary::InspectBlueprint(const FString& Path)
     UBlueprint* BP = LoadObject<UBlueprint>(nullptr, *Path);
     if (!BP) return TEXT("Missing blueprint ") + Path;
     Out += TEXT("\nBLUEPRINT ") + Path + TEXT(" Parent=") + GetPathNameSafe(BP->ParentClass) + TEXT("\n");
+    if(auto* WidgetClass=Cast<UWidgetBlueprintGeneratedClass>(BP->GeneratedClass))
+        if(auto* Tree=WidgetClass->GetWidgetTreeArchetype())
+        {
+            TArray<UWidget*> Widgets;Tree->GetAllWidgets(Widgets);
+            for(auto* W:Widgets)
+            {
+                Out+=TEXT("WIDGET ")+W->GetName()+TEXT(" ")+W->GetClass()->GetName()+TEXT("\n");
+                for(UObject* O:{static_cast<UObject*>(W),static_cast<UObject*>(W->Slot)})if(O)
+                    for(TFieldIterator<FProperty> P(O->GetClass());P;++P)
+                        if(P->GetName().Contains(TEXT("Brush"))||P->GetName().Contains(TEXT("Color"))||P->GetName().Contains(TEXT("Render"))||P->GetName().Contains(TEXT("Layout"))||P->GetName().Contains(TEXT("Visibility")))
+                        {FString V;P->ExportText_InContainer(0,V,O,O,O,PPF_None);Out+=P->GetName()+TEXT("=")+V+TEXT("\n");}
+            }
+        }
     if (BP->SimpleConstructionScript)
         for (USCS_Node* N : BP->SimpleConstructionScript->GetAllNodes())
             Out += TEXT("COMPONENT ") + N->GetVariableName().ToString() + TEXT(" ") + GetPathNameSafe(N->ComponentClass) + TEXT("\n");

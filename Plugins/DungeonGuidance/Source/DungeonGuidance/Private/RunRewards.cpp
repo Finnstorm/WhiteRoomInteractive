@@ -1,4 +1,5 @@
 #include "RunRewards.h"
+#include "RunBalanceSettings.h"
 #include "CombatEffects.h"
 #include "Components/ActorComponent.h"
 #include "Engine/GameInstance.h"
@@ -60,21 +61,21 @@ bool URunRewardSubsystem::EnemyKilled(AActor *Enemy)
         return false;
     // Only the enemy health component qualifies, never player health or actor
     // cleanup.
-    if (!Credit(2))
+    if (!Credit(FMath::Max(0,GetDefault<URunBalanceSettings>()->PointsPerKill)))
         return false;
     PaidEnemies.Add(FObjectKey(Enemy));
     return true;
 }
 bool URunRewardSubsystem::KeyCollected()
 {
-    if (bKeyPaid || bRunPaid || !HasKey(GetWorld()) || !Credit(4))
+    if (bKeyPaid || bRunPaid || !HasKey(GetWorld()) || !Credit(FMath::Max(0,GetDefault<URunBalanceSettings>()->PointsForKey)))
         return false;
     bKeyPaid = true;
     return true;
 }
 bool URunRewardSubsystem::RunCompleted()
 {
-    if (bRunPaid || !HasKey(GetWorld()) || !Credit(6))
+    if (bRunPaid || !HasKey(GetWorld()) || !Credit(FMath::Max(0,GetDefault<URunBalanceSettings>()->PointsForRun)))
         return false;
     bRunPaid = true;
     return true;

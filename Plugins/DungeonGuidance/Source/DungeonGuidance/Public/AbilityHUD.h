@@ -1,9 +1,17 @@
 #pragma once
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
+#include "Kismet/BlueprintFunctionLibrary.h"
 #include "AbilityHUD.generated.h"
 class UInputAction;
 class UInputMappingContext;
+UCLASS()
+class DUNGEONGUIDANCE_API UPlayerHealthPresentationLibrary : public UBlueprintFunctionLibrary
+{
+    GENERATED_BODY()
+public:
+    UFUNCTION(BlueprintCallable,Category="Player|Health") static void RefreshPlayerHealth(AActor* Player);
+};
 UENUM(BlueprintType)
 enum class EAbilityHUDSymbol : uint8
 {

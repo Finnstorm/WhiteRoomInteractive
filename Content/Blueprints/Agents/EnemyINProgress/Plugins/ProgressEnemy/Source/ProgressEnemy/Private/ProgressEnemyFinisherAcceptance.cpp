@@ -1,6 +1,7 @@
 #include "ProgressEnemyCombatAcceptance.h"
 #if WITH_EDITOR
 #include "ProgressEnemyCharacter.h"
+#include "ProgressEnemyAnimationLibrary.h"
 #include "ProgressEnemyReflection.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
@@ -37,7 +38,7 @@ bool Visible(ACharacter* E)
 {
     auto* W=Prompt(E);auto* U=W?W->GetUserWidgetObject():nullptr;
     auto* Image=Cast<UWidget>(Object(U,TEXT("Image_96")));
-    return W&&W->IsVisible()&&!W->bHiddenInGame&&U&&U->IsVisible()&&Image&&Image->IsVisible()&&Image->GetRenderOpacity()>.1&&Image->GetRenderTransform().Scale.Size()>.1;
+    return W&&W->IsVisible()&&!W->bHiddenInGame&&U&&U->IsVisible()&&U->GetRootWidget()&&U->GetRootWidget()->GetRenderOpacity()>.1&&Image&&Image->IsVisible()&&Image->GetRenderOpacity()>.1&&Image->GetRenderTransform().Scale.Size()>.1;
 }
 void Begin(ACharacter* E,ACharacter* Player)
 {
@@ -79,6 +80,7 @@ void AProgressEnemyCombatAcceptance::StartFinisherStage()
         Call(Combo,TEXT("ResetRun"));StacksBefore=Stacks();
         FinisherMaximumGap=0;
         Begin(E,Hero);
+        if(auto* Align=E->FindComponentByClass<UProgressEnemyFinisherAlignment>())AddTickPrerequisiteComponent(Align);
         Check(Active(E)&&Bool(Hero,TEXT("FinisherActive")),TEXT("Finisher starts and locks both actors"));
         Check(!Visible(E),TEXT("Prompt hides immediately when finisher starts"));
         AttackMontage=E->GetMesh()->GetAnimInstance()->GetCurrentActiveMontage();

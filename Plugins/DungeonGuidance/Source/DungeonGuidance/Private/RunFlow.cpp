@@ -1,4 +1,5 @@
 #include "RunFlow.h"
+#include "SignatureAbilities.h"
 #include "Engine/GameInstance.h"
 #include "Blueprint/WidgetBlueprintLibrary.h"
 #include "Components/Button.h"
@@ -130,12 +131,14 @@ void URunFlowLibrary::RefreshTreeEquipState(UUserWidget *Tree)
     if (auto *P = FindFProperty<FObjectPropertyBase>(Tree->GetClass(), TEXT("SaveGameRef")))
         Save = P->GetObjectPropertyValue_InContainer(Tree);
     const FName Equipped = NameProperty(Save, TEXT("EquippedSkillTree"));
-    Active |= !Current.IsNone() && Current == Equipped;
+    const bool Both=USignatureAbilityLibrary::SaveAllowsBoth(Save) &&
+                    (Current==TEXT("Entertainer")||Current==TEXT("BountyHunter"));
+    Active |= Both || (!Current.IsNone() && Current == Equipped);
     if (auto *W = Tree->GetWidgetFromName(TEXT("Btn_Equipp")))
         W->SetVisibility(Active ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
     if (auto *W = Cast<UTextBlock>(Tree->GetWidgetFromName(TEXT("Txt_TreeActive"))))
     {
-        W->SetText(FText::FromString(TEXT("Active")));
+        W->SetText(FText::FromString(Both?TEXT("Both Active"):TEXT("Active")));
         W->SetVisibility(Active ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
     }
 }

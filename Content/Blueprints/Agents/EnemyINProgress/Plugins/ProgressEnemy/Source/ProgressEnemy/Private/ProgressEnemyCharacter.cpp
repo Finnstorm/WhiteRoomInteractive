@@ -17,7 +17,6 @@
 #include "Materials/MaterialInterface.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Blueprint/UserWidget.h"
-#include "Animation/WidgetAnimation.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/DamageType.h"
@@ -558,12 +557,23 @@ void AProgressEnemyCharacter::UpdateHealthPresentation()
         }
         FinisherPrompt->SetVisibility(Show);
         FinisherPrompt->SetHiddenInGame(!Show);
+        if(Show)
+        {
+            FinisherPrompt->SetDrawSize(FVector2D(160,60));
+            FinisherPrompt->SetRelativeLocation(FVector(0,0,50));
+        }
         if(Show && WasHidden)
             if(auto* Widget=FinisherPrompt->GetUserWidgetObject())
             {
                 Widget->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
-                if(auto* Popup=Cast<UWidgetAnimation>(Object(Widget,TEXT("PopUp"))))
-                    Widget->PlayAnimation(Popup,0,1,EUMGSequencePlayMode::Forward,1.5f,false);
+                // The old popup leaves its horizontal-box root fully transparent.
+                // Keep the prompt readable for the entire finishable window.
+                Widget->StopAllAnimations();
+                if(auto* Root=Widget->GetRootWidget())
+                {
+                    Root->SetRenderOpacity(1);
+                    Root->SetRenderScale(FVector2D(1,1));
+                }
             }
     }
 }

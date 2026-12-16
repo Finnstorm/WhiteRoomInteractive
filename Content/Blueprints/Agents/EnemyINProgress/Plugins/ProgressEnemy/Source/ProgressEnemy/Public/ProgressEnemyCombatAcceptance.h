@@ -31,7 +31,12 @@ class PROGRESSENEMY_API AProgressEnemyCombatAcceptance : public AActor
          DuplicateDone = false, TaserStarted = false, StunSeen = false, StunReleased = false;
     FString Report, CSV, Folder;
     bool FinisherMode=false, PromptHiddenChecked=false, PromptShownAgain=false;
+    bool HealthAmmoMode=false;
+    UPROPERTY() TObjectPtr<UActorComponent> Hunter;
+    UPROPERTY() TObjectPtr<ACharacter> HealthAmmoTarget;
     float FinisherMaximumGap=0;
+    void StartHealthAmmoStage();
+    void TickHealthAmmoStage();
     void StartFinisherStage();
     void TickFinisherStage();
     void Setup();

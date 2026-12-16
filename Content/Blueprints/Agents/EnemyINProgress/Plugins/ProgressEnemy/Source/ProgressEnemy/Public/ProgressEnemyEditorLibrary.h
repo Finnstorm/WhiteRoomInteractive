@@ -13,6 +13,7 @@ public:
     static FString InstallRunRewards();
     UFUNCTION(BlueprintCallable, Category="Enemy|Editor")
     static FString InstallCombatEffects();
+    UFUNCTION(BlueprintCallable, Category="Enemy|Editor") static FString InstallPlayerHealthRefresh();
     UFUNCTION(BlueprintCallable, Category="Enemy|Editor")
     static FString BuildStatusParticles();
     UFUNCTION(BlueprintCallable, Category="Enemy|Editor")

@@ -1,4 +1,5 @@
 #include "EnemySkillScaling.h"
+#include "RunBalanceSettings.h"
 #include "RunFlow.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
@@ -253,6 +254,7 @@ void UEnemySkillScalingLibrary::RefreshEnemySkillDifficulty(UObject *Context)
 
 void UEnemySkillScalingSubsystem::ApplyRunPolicy(AActor *Actor)
 {
+    const auto Balance=GetDefault<URunBalanceSettings>()->ForRun(RunMode,PurchasedCount);
     auto Set = [&](FName Name, double Value) {
         if (auto *P = FindFProperty<FNumericProperty>(Actor->GetClass(), Name))
         {
@@ -265,13 +267,9 @@ void UEnemySkillScalingSubsystem::ApplyRunPolicy(AActor *Actor)
     };
     if (IsSpawner(Actor))
     {
-        const int32 Cap = RunMode == 0   ? 12
-                          : RunMode == 2 ? 24
-                          : RunMode == 3 ? FMath::Clamp(12 + PurchasedCount / 2, 12, 24)
-                                         : 20;
-        Set(TEXT("MaximumAlive"), Cap);
-        Set(TEXT("MinimumPerRoom"), RunMode == 2 ? 2 : 1);
-        Set(TEXT("MaximumPerRoom"), RunMode == 0 ? 1 : RunMode == 2 ? 3 : RunMode == 3 && PurchasedCount >= 16 ? 3 : 2);
+        Set(TEXT("MaximumAlive"), Balance.MaximumAlive);
+        Set(TEXT("MinimumPerRoom"), Balance.MinimumPerRoom);
+        Set(TEXT("MaximumPerRoom"), Balance.MaximumPerRoom);
         if (auto *Options = GetWorld()->GetGameInstance()->GetSubsystem<URunOptionsSubsystem>())
             if (Options->RequestedSeed >= 0)
                 Set(TEXT("Seed"), Options->RequestedSeed);
@@ -290,16 +288,16 @@ void UEnemySkillScalingSubsystem::ApplyRunPolicy(AActor *Actor)
             Set(Key, Base[Key] * Multiplier);
         }
     };
-    const double Damage = RunMode == 0 ? .8 : RunMode == 2 ? 1.25 : 1.;
-    const double Health = RunMode == 0 ? .85 : RunMode == 2 ? 1.25 : 1.;
-    const double Speed = RunMode == 0 ? .9 : RunMode == 2 ? 1.05 : 1.;
+    const double Damage = Balance.DamageMultiplier;
+    const double Health = Balance.HealthMultiplier;
+    const double Speed = Balance.SpeedMultiplier;
     for (const TCHAR *Name : {TEXT("LightDamage"), TEXT("HeavyDamage"), TEXT("TaserDamage")})
         Scale(Name, Damage);
     for (const TCHAR *Name : {TEXT("BaseHealth"), TEXT("HealthPerLevel")})
         Scale(Name, Health);
     for (const TCHAR *Name : {TEXT("PatrolSpeed"), TEXT("ChaseSpeed")})
         Scale(Name, Speed);
-    Scale(TEXT("IntelligenceLevelForMaximum"), RunMode == 3 ? .6 : 1.);
+    Scale(TEXT("IntelligenceLevelForMaximum"), Balance.IntelligenceThresholdMultiplier);
 }
 
 int32 UEnemySkillScalingLibrary::CountLivingEnemies(UObject *WorldContextObject)

@@ -20,6 +20,7 @@
 #include "Rendering/SlateRenderer.h"
 #include "Styling/CoreStyle.h"
 #include "UObject/UnrealType.h"
+#include "UObject/StructOnScope.h"
 
 namespace AbilityHUDImpl
 {
@@ -326,6 +327,34 @@ struct FPainter
     }
 };
 } // namespace AbilityHUDImpl
+
+void UPlayerHealthPresentationLibrary::RefreshPlayerHealth(AActor* Player)
+{
+    using namespace AbilityHUDImpl;
+    if(!IsValid(Player))return;
+    auto* Health=ReadObject(Player,TEXT("AC_PlayerHealth"));
+    if(!Health)return;
+    const double Maximum=ReadNumber(Health,TEXT("MaxHealth"));
+    const double Current=ReadNumber(Health,TEXT("CurrentHealth"));
+    if(!FMath::IsFinite(Maximum)||!FMath::IsFinite(Current))return;
+    const double Fraction=FMath::Clamp(Current/FMath::Max(1.,Maximum),0.,1.);
+    auto Update=[&](UObject* Target,FName Function,FName Parameter)
+    {
+        if(!IsValid(Target))return;
+        auto* F=Target->FindFunction(Function);if(!F)return;
+        FStructOnScope Args(F);
+        if(auto* P=FindFProperty<FNumericProperty>(F,Parameter))
+        {
+            P->SetFloatingPointPropertyValue(P->ContainerPtrToValuePtr<void>(Args.GetStructMemory()),Fraction);
+            Target->ProcessEvent(F,Args.GetStructMemory());
+        }
+    };
+    auto* HUD=ReadObject(Player,TEXT("Hud"));
+    if(auto* Fill=Cast<UWidget>(ReadObject(HUD,TEXT("Image"))))Fill->SetRenderTransformPivot(FVector2D(0,.5));
+    Update(HUD,TEXT("RefreshHealthBar"),TEXT("HealthFraction"));
+    auto* Bar=ReadObject(Health,TEXT("HealthBar"));
+    if(Bar&&ReadObject(Bar,TEXT("Material")))Update(Bar,TEXT("SetFillLevel"),TEXT("Level"));
+}
 
 FText UAbilityHUDWidget::KeyLabel(UInputAction *Action) const
 {
