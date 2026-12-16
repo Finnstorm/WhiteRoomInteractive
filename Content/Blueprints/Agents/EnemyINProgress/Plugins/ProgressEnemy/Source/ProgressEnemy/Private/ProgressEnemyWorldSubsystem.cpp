@@ -1,4 +1,6 @@
 #include "ProgressEnemyWorldSubsystem.h"
+#include "ProgressEnemyCombatAcceptance.h"
+#include "ProgressEnemyAnimationPlaytest.h"
 #include "ProgressEnemySpawner.h"
 #include "EngineUtils.h"
 #include "Engine/GameInstance.h"
@@ -18,6 +20,10 @@ bool UProgressEnemyWorldSubsystem::DoesSupportWorldType(EWorldType::Type Type) c
 void UProgressEnemyWorldSubsystem::OnWorldBeginPlay(UWorld& World)
 {
     Super::OnWorldBeginPlay(World);
+#if WITH_EDITOR
+    if(FParse::Param(FCommandLine::Get(),TEXT("EnemyCombatAcceptance"))) { World.SpawnActor<AProgressEnemyCombatAcceptance>();return; }
+    if (FParse::Param(FCommandLine::Get(),TEXT("EnemyAnimationPlaytest"))) { World.SpawnActor<AProgressEnemyAnimationPlaytest>(); return; }
+#endif
     if (World.GetNetMode() == NM_Client || !GetDefault<UProgressEnemySettings>()->bAutoCreateDungeonSpawner || !World.GetMapName().Contains(TEXT("ProceduralDungeon"))) return;
     bool HasSpawner=false;
     for (TActorIterator<AActor> It(&World); It; ++It)

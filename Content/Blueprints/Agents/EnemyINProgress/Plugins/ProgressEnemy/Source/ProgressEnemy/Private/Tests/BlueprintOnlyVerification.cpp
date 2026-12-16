@@ -1,4 +1,5 @@
 #include "ProgressEnemyEditorLibrary.h"
+#include "ProgressEnemyAnimationLibrary.h"
 #if WITH_EDITOR
 #include "ProgressEnemyReflection.h"
 #include "Engine/World.h"
@@ -58,9 +59,16 @@ FString UProgressEnemyEditorLibrary::VerifyBlueprintOnly()
     auto Target=[&](AActor* A) { SetObject(Enemy,TEXT("Target"),A); };
     auto Tick=[&](double Delta)
     {
-        SetNumber(Enemy,TEXT("DecisionTime"),999);
-        for (FName Name : {FName(TEXT("UpdateResources")),FName(TEXT("UpdateBrain")),FName(TEXT("AdvanceFinisher"))})
-            Call(Enemy,Name,[&](UFunction* F,uint8* P){ParamNumber(F,P,TEXT("Delta"),Delta);});
+        auto Step=[&](double Dt){
+            SetNumber(Enemy,TEXT("DecisionTime"),999);
+            for(FName Name:{FName(TEXT("UpdateResources")),FName(TEXT("UpdateBrain")),FName(TEXT("AdvanceFinisher"))})
+                Call(Enemy,Name,[&](UFunction* F,uint8* P){ParamNumber(F,P,TEXT("Delta"),Dt);});
+        };
+        // Gameplay contact is animation-driven; advance the real mesh as well as the brain.
+        while(Delta>0&&Bool(Enemy,TEXT("ContactUsesNotify"))&&Bool(Enemy,TEXT("PendingImpact"))) {
+            const double Dt=FMath::Min(Delta,1./60.);Enemy->GetMesh()->TickAnimation(Dt,false);Enemy->GetMesh()->RefreshBoneTransforms();Step(Dt);Delta-=Dt;
+        }
+        if(Delta>0)Step(Delta);
     };
     auto Attack=[&](int32 Index) { return Call(Enemy,TEXT("TryAttack"),[&](UFunction* F,uint8* P){ParamNumber(F,P,TEXT("Index"),Index);}) && Bool(Enemy,TEXT("AttackAccepted")); };
     auto Toggle=[&](int32 Index,bool Enabled) { Call(Enemy,TEXT("SetAttackEnabled"),[&](UFunction* F,uint8* P){ParamNumber(F,P,TEXT("Index"),Index); if(auto* B=FindFProperty<FBoolProperty>(F,TEXT("Enabled"))) B->SetPropertyValue_InContainer(P,Enabled);}); };
@@ -73,16 +81,20 @@ FString UProgressEnemyEditorLibrary::VerifyBlueprintOnly()
         Call(Enemy,TEXT("ClearLineTo"),[&](UFunction* Fn,uint8* Data){FindFProperty<FObjectPropertyBase>(Fn,TEXT("Actor"))->SetObjectPropertyValue_InContainer(Data,Player);});
         Report+=FString::Printf(TEXT("DIAGNOSTIC Enabled=%d Light=%d State=%.0f Clear=%d Distance=%.1f Range=%.1f\n"),Enabled,Bool(Enemy,TEXT("EnableLight")),Number(Enemy,TEXT("State")),Bool(Enemy,TEXT("ClearSight")),FVector::Dist(Enemy->GetActorLocation(),Player->GetActorLocation()),Number(Enemy,TEXT("MeleeRange")));
     }
-    Check(Attack(0),TEXT("Light melee starts")); Tick(.5);
+    Check(Attack(0),TEXT("Light melee starts"));
+    const double LightDelay=Number(Enemy,TEXT("ImpactTime"));Tick(.2);
+    Check(Bool(Enemy,TEXT("PendingImpact")),TEXT("Light melee cannot deal damage before animated contact"));Tick(LightDelay-.2+.02);
     Check(!Bool(Enemy,TEXT("PendingImpact")),TEXT("Light hit resolves after windup"));
     auto FinishAttack=[&]() { Tick(FMath::Max(0.,Number(Enemy,TEXT("ActionTime")))+.1); };
     UObject* ActiveMontage=Object(Enemy,TEXT("ActiveMeleeMontage"));
     Check(ActiveMontage!=nullptr,TEXT("Selected punch montage is cached for playback timing"));
     auto* ActivePunch=Cast<UAnimMontage>(ActiveMontage);
-    Check(ActivePunch && Number(Enemy,TEXT("ActionTime"))+.5 >= ActivePunch->GetPlayLength()/FMath::Max(.01,Number(Enemy,TEXT("AnimationRate"))),TEXT("Attack recovery covers the complete selected punch montage"));
+    Check(ActivePunch && Number(Enemy,TEXT("ActionTime"))+LightDelay+.02 >= ActivePunch->GetPlayLength()/FMath::Max(.01,Number(Enemy,TEXT("AnimationRate"))),TEXT("Attack recovery covers the complete selected punch montage"));
     FinishAttack();
     Check(Attack(1),TEXT("Heavy melee starts"));
-    Check(Number(Enemy,TEXT("ImpactTime"))>.6,TEXT("Heavy uses slower timing than light")); Tick(.7); FinishAttack();
+    auto* Heavy=Cast<UAnimMontage>(Object(Enemy,TEXT("ActiveMeleeMontage")));
+    Check(Heavy&&FMath::IsNearlyEqual(Number(Enemy,TEXT("ImpactTime")),double(UProgressEnemyAnimationLibrary::GetMeleeContactDelay(Heavy,Number(Enemy,TEXT("AnimationRate")),0)),.001),TEXT("Heavy contact follows its selected clip and playback rate"));
+    Tick(Number(Enemy,TEXT("ImpactTime"))+.02); FinishAttack();
     Toggle(0,false); Check(!Attack(0),TEXT("Disabled light attack cannot start"));
     Attack(1); Toggle(1,false); Toggle(2,false);
     Check(!Bool(Enemy,TEXT("PendingImpact")) && Number(Enemy,TEXT("State"))==1,TEXT("Disabling attack cancels pending damage"));

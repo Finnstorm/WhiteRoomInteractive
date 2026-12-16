@@ -1,4 +1,5 @@
 #include "ProgressEnemyCharacter.h"
+#include "ProgressEnemyAnimationLibrary.h"
 #include "UObject/StructOnScope.h"
 #include "ProgressEnemyPlayerBridge.h"
 #include "ProgressEnemyReflection.h"
@@ -203,14 +204,9 @@ float AProgressEnemyCharacter::TakeDamage(float DamageAmount, const FDamageEvent
     const float Applied = Super::TakeDamage(Adjusted, Event, EventInstigator, Causer);
     ApplyHealthDamage(Applied,Adjusted<DamageAmount);
     if (State == EProgressEnemyState::Blocking && Adjusted < DamageAmount && BlockHitMontage) PlayAnimMontage(BlockHitMontage);
-    if (State != EProgressEnemyState::Dead && Adjusted == DamageAmount)
+    if (State != EProgressEnemyState::Dead && State != EProgressEnemyState::Attacking && Adjusted == DamageAmount)
     {
         bImpactPending = false;
-        if (State == EProgressEnemyState::Attacking)
-        {
-            ActionTime = 0;
-            SetState(EProgressEnemyState::Chase);
-        }
         if (HitReactionMontage) PlayAnimMontage(HitReactionMontage);
         DecisionTime = DecisionInterval * (4.f / 3.5f);
     }
@@ -254,7 +250,7 @@ void AProgressEnemyCharacter::Tick(float Delta)
     if (State == EProgressEnemyState::Attacking)
     {
         ActionTime -= Delta;
-        if (bImpactPending && (ImpactTime -= Delta) <= 0) ResolveAttack();
+        if (bImpactPending && !bUseMontageContact && (ImpactTime -= Delta) <= 0) ResolveAttack();
         if (ActionTime <= 0)
         {
             if (!bReloadVisual && ActiveAttack == EProgressEnemyAttack::Taser && Resources.TaserShots == 0 && TaserReloadMontage)
@@ -403,18 +399,28 @@ bool AProgressEnemyCharacter::TryAttack(EProgressEnemyAttack Attack)
     bReloadVisual = false;
     const float Rate = FMath::Max(.01f, Attack == EProgressEnemyAttack::Heavy ? HeavyAnimationSpeed : LightAnimationSpeed);
     ImpactTime = Taser ? TaserWindup : MeleeWindup / Rate;
+    bUseMontageContact = false;
     ActionTime = ImpactTime + (Taser ? TaserShotInterval : MeleeRecovery / Rate);
     bImpactPending = true;
     SetState(EProgressEnemyState::Attacking);
     Tags.Remove(TEXT("EnemyTaser")); if (Taser) Tags.AddUnique(TEXT("EnemyTaser"));
     const auto& Choices = Attack == EProgressEnemyAttack::Heavy ? HeavyMeleeMontages : LightMeleeMontages;
     UAnimMontage* Montage = Taser ? TaserMontage.Get() : Choices.Num() ? Choices[FMath::RandRange(0, Choices.Num()-1)].Get() : MeleeMontages.Num() ? MeleeMontages[FMath::RandRange(0, MeleeMontages.Num()-1)].Get() : nullptr;
-    if (Montage) { PlayAnimMontage(Montage, Taser ? 1.f : Rate); ActionTime = FMath::Max(ActionTime,Montage->GetPlayLength()/(Taser ? 1.f : Rate)+.1f); }
+    if (Montage) {
+        const float Played=PlayAnimMontage(Montage, Taser ? 1.f : Rate);
+        bUseMontageContact=!Taser&&Played>0&&UProgressEnemyAnimationLibrary::HasMeleeContact(Montage);
+        if(bUseMontageContact)ImpactTime=UProgressEnemyAnimationLibrary::GetMeleeContactDelay(Montage,Rate,ImpactTime);
+        ActionTime = FMath::Max(ActionTime,Montage->GetPlayLength()/(Taser ? 1.f : Rate)+.1f);
+    }
     else if (Taser && BlockAnimation && GetMesh()->GetAnimInstance())
         GetMesh()->GetAnimInstance()->PlaySlotAnimationAsDynamicMontage(BlockAnimation, TEXT("DefaultSlot"), .1f, .1f);
     ComboEvent(TEXT("AttackStarted"),this,TEXT("Attacker"));
     OnAttackStarted.Broadcast(Attack, ImpactTime);
     return true;
+}
+void AProgressEnemyCharacter::ResolveMeleeContact()
+{
+    if(State==EProgressEnemyState::Attacking&&bImpactPending&&bUseMontageContact&&ActiveAttack!=EProgressEnemyAttack::Taser)ResolveAttack();
 }
 void AProgressEnemyCharacter::ResolveAttack()
 {
@@ -445,6 +451,8 @@ void AProgressEnemyCharacter::ResolveAttack()
     if (!Taser && FVector::DotProduct(GetActorForwardVector(), (Target->GetActorLocation() - GetActorLocation()).GetSafeNormal2D()) < .25f) return;
     // The shared combat component applies point damage, camera shake and hit stop.
     // Using its public ApplyDamageToPlayer function also respects player blocking.
+    if (!Taser)
+    {
     FHitResult Hit(Target, Cast<UPrimitiveComponent>(Target->GetRootComponent()), Target->GetActorLocation(), (GetActorLocation()-Target->GetActorLocation()).GetSafeNormal());
     const float Base = Taser ? TaserDamage : ActiveAttack == EProgressEnemyAttack::Heavy ? HeavyDamage : LightDamage;
     const float Amount = FMath::Max(0.f, Base) * (1 + FMath::Max(0.f, DamageIncreasePerLevel) * Difficulty.Damage);
@@ -462,6 +470,7 @@ void AProgressEnemyCharacter::ResolveAttack()
         }
     });
     if (!AppliedViaComponent) UGameplayStatics::ApplyPointDamage(Target, Amount, (Target->GetActorLocation()-Start).GetSafeNormal(), Hit, GetController(), this, UDamageType::StaticClass());
+    }
     if (Taser && !Bool(Target, TEXT("Blocking")))
         if (auto* Bridge = UProgressEnemyPlayerBridge::FindOrAdd(Target)) Bridge->Stun(TaserStunSeconds);
     SyncResources();
@@ -618,9 +627,11 @@ void AProgressEnemyCharacter::Die()
             Rewards->GetDefaultObject()->ProcessEvent(F,Args.GetStructMemory());
         }
     OnDied.Broadcast();
-    // Preserve the existing kill/sanity interaction, without assuming the manager exists.
-    UClass* SanityClass = LoadClass<AActor>(nullptr, TEXT("/Game/ShaderMats/Sanity.Sanity_C"));
-    if (SanityClass) Call(UGameplayStatics::GetActorOfClass(this, SanityClass), TEXT("SanityActivation"));
+    if(UClass* Events=LoadClass<UObject>(nullptr,TEXT("/Script/DungeonGuidance.EntertainerCombatEvents")))
+        Call(Events->GetDefaultObject(),TEXT("EnemyKilled"),[&](UFunction* F,uint8* Params){
+            FindFProperty<FObjectPropertyBase>(F,TEXT("Enemy"))->SetObjectPropertyValue_InContainer(Params,this);
+            FindFProperty<FBoolProperty>(F,TEXT("Finisher"))->SetPropertyValue_InContainer(Params,WasFinishing);
+        });
     SetLifeSpan(FMath::Max(.1f, CorpseLifetime));
 }
 void AProgressEnemyCharacter::EndPlay(const EEndPlayReason::Type Reason)

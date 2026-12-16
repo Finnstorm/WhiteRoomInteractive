@@ -72,7 +72,11 @@ FString UCombatEffectLibrary::RunStatusEffectChecks()
 {
     FString R;
 #if WITH_EDITOR
-    using namespace StatusTests;
+    using StatusTests::Object;
+    using StatusTests::Number;
+    using StatusTests::SetNumber;
+    using StatusTests::Call;
+    using StatusTests::SetIDs;
     int Failed = 0;
     auto Check = [&](bool B, const TCHAR *N) {
         R += (B ? TEXT("PASS ") : TEXT("FAIL ")) + FString(N) + TEXT("\n");

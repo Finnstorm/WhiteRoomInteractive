@@ -61,7 +61,7 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Enemy|Attacks") bool bEnableBlock = true;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Enemy|Attacks", meta=(ClampMin="0")) float LightDamage = 12;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Enemy|Attacks", meta=(ClampMin="0")) float HeavyDamage = 25;
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Enemy|Attacks", meta=(ClampMin="0")) float TaserDamage = 8;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Enemy|Attacks", meta=(ClampMin="0")) float TaserDamage = 0;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Enemy|Attacks", meta=(ClampMin="1")) float MeleeRange = 160;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Enemy|Attacks", meta=(ClampMin="1")) float TaserRange = 1100;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Enemy|Attacks", meta=(ClampMin="0")) float TaserMinimumRange = 230;
@@ -73,7 +73,7 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Enemy|Taser", meta=(ClampMin=".01")) float TaserWindup = .45f;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Enemy|Taser", meta=(ClampMin=".01")) float TaserShotInterval = 1;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Enemy|Taser", meta=(ClampMin=".01")) float TaserCooldown = 6;
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Enemy|Taser", meta=(ClampMin="0")) float TaserStunSeconds = 1.25f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Enemy|Taser", meta=(ClampMin="0")) float TaserStunSeconds = .5f;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Enemy|Block", meta=(ClampMin=".01")) float BlockDuration = 1.2f;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Enemy|Block", meta=(ClampMin=".01")) float BlockRechargeSeconds = 6;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Enemy|Block", meta=(ClampMin="0", ClampMax="1")) float BlockChance = .25f;
@@ -116,6 +116,7 @@ public:
     UFUNCTION(BlueprintPure, Category="Enemy|Intelligence") float GetHeavyAttackChance() const;
     UFUNCTION(BlueprintPure, Category="Enemy|Intelligence") float GetBlockDecisionChance() const;
     // Used only by the compatibility router inside AC_EnemyHealth.
+    void ResolveMeleeContact();
     bool HandleHealthEvent(UActorComponent* Component, FName Event, double Damage, double Delay);
 
 private:
@@ -127,6 +128,7 @@ private:
     bool bHasMoveGoal = false, bImpactPending = false, bHealthInitialized = false, bVisible = false;
     EProgressEnemyAttack ActiveAttack = EProgressEnemyAttack::Light;
     bool bReloadVisual = false;
+    bool bUseMontageContact = false;
     TWeakObjectPtr<ACharacter> FinishingPlayer;
     TEnumAsByte<EMovementMode> PlayerPreviousMovement;
     uint8 PlayerPreviousCustomMovement = 0;

@@ -185,9 +185,10 @@ class DUNGEONGUIDANCE_API UEntertainerCombatTracker : public UActorComponent
     GENERATED_BODY()
   public:
     float PreviousHP = 0;
-    bool Suppress = false, KillAwarded = false, Finisher = false;
+    bool Suppress = false, KillAwarded = false, Finisher = false, DeathRewardsProcessed = false;
     TWeakObjectPtr<AActor> DamageSource;
     FName Category = TEXT("Melee");
+    FName DeathCategory = TEXT("Melee");
 };
 UCLASS()
 class DUNGEONGUIDANCE_API UEntertainerCombatEvents : public UBlueprintFunctionLibrary
@@ -204,6 +205,8 @@ class DUNGEONGUIDANCE_API UEntertainerCombatEvents : public UBlueprintFunctionLi
     UFUNCTION(BlueprintCallable, Category = "Entertainer Combat") static void AfterEnemyDamage(UActorComponent *Health);
     UFUNCTION(BlueprintCallable, Category = "Entertainer Combat") static void QueueAttackResolved(AActor *Attacker);
     UFUNCTION(BlueprintCallable, Category = "Entertainer Combat") static void CancelAttack(AActor *Attacker);
+    UFUNCTION(BlueprintCallable, Category = "Entertainer Combat") static void EnemyKilled(AActor* Enemy, bool Finisher = false);
+    UFUNCTION(BlueprintCallable, Category = "Entertainer Combat|Editor") static FString RunEnemyCombatChecks();
     static void ProcessDamageResult(UActorComponent *Health, bool EmitFeedback);
     UFUNCTION(BlueprintCallable, Category = "Entertainer Combat") static bool ApplyCaptureDamage(AActor* Target, AActor* Source);
     static void SetDamageSource(AActor *Enemy, AActor *Source, FName Category, bool Suppress = false);

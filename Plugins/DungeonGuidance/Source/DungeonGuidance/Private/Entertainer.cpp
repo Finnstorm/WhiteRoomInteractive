@@ -655,10 +655,33 @@ void UEntertainerCombatEvents::ProcessDamageResult(UActorComponent *H, bool Emit
                         Finish ? Hero->Settings->FinisherScore : Hero->Settings->KillScore);
         }
     }
+    if(Now<=0)T->DeathCategory=T->Category;
     T->DamageSource.Reset();
     T->Category = TEXT("Melee");
     T->Finisher = false;
     T->Suppress = false;
+}
+void UEntertainerCombatEvents::EnemyKilled(AActor* Enemy, bool Finisher)
+{
+    auto* H=Health(Enemy);
+    if(!H||!Enemy->HasAuthority()||!Enemy->ActorHasTag(TEXT("Enemy"))||Number(H,TEXT("CurrentHealth"))>0)return;
+    auto* T=Tracker(Enemy);if(T->DeathRewardsProcessed)return;
+    T->DeathRewardsProcessed=true;
+    // The dungeon need not contain a pre-placed post-process/stack manager.
+    if(auto* SanityClass=LoadClass<AActor>(nullptr,TEXT("/Game/ShaderMats/Sanity.Sanity_C"))) {
+        AActor* Sanity=UGameplayStatics::GetActorOfClass(Enemy,SanityClass);
+        if(!Sanity)Sanity=Enemy->GetWorld()->SpawnActor<AActor>(SanityClass);
+        if(Sanity)if(auto* Activate=Sanity->FindFunction(TEXT("SanityActivation")))Sanity->ProcessEvent(Activate,nullptr);
+    }
+    auto* Hero=T->DamageSource.IsValid()?T->DamageSource->FindComponentByClass<UEntertainerComponent>():nullptr;
+    if(!Hero)Hero=Player(H);
+    // A health hook may already have awarded this kill. Capture suppresses its
+    // synthetic damage hit score, but earns the same one-time kill score.
+    if(Hero&&Hero->Settings&&!T->KillAwarded) {
+        T->KillAwarded=true;
+        Hero->Score(Finisher?TEXT("Finisher"):TEXT("Kill"),Finisher?FName(TEXT("Finisher")):T->DeathCategory,
+            Finisher?Hero->Settings->FinisherScore:Hero->Settings->KillScore);
+    }
 }
 void UEntertainerCombatEvents::SuccessfulBlock(UActorComponent *Combat, float Incoming, float Applied)
 {

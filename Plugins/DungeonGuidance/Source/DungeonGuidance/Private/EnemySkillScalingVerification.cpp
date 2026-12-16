@@ -6,10 +6,14 @@
 #include "Entertainer.h"
 #include "RunFlow.h"
 #include "TimerManager.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "Engine/DamageEvents.h"
 #include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "Components/CapsuleComponent.h"
+#include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerState.h"
 #include "GameFramework/GameModeBase.h"
@@ -403,7 +407,7 @@ FString UEnemySkillScalingLibrary::RunEnemyFixChecks()
             Check(UEntertainerCombatEvents::ApplyCaptureDamage(Enemy, Player) && HP(Enemy) == 0 &&
                       Number(Enemy, TEXT("State")) == 6,
                   TEXT("Capture damage accepts both health signatures and completes death bookkeeping"));
-            Check(Combo->Combo == 0, TEXT("Capture cannot refund its combo cost through damage scoring"));
+            Check(Combo->Combo > 0 && Combo->LastAction.Contains(TEXT("Kill")), TEXT("Capture awards one normal kill combo reward"));
             Enemy->Destroy();
             // Start the real finisher and drive its normal completion path.
             Enemy = Spawn(Path, FVector(20200, 0, 100));
@@ -462,7 +466,7 @@ FString UEnemySkillScalingLibrary::RunEnemyFixChecks()
             Player->SetActorLocation(FVector(19500, 0, 100));
             Call(Enemy, TEXT("ResolveAttack"));
             // Native impact is driven by Tick; Blueprint has a callable ResolveAttack.
-            Enemy->Tick(1.f);
+            Enemy->Tick(1.f);Enemy->GetMesh()->TickAnimation(1.f,false);Enemy->GetMesh()->RefreshBoneTransforms();
             ++GFrameCounter;
             W->GetTimerManager().Tick(0);
             ++GFrameCounter;
@@ -536,6 +540,104 @@ FString UEnemySkillScalingLibrary::RunEnemyFixChecks()
     GEngine->DestroyWorldContext(W);
     Check(UGameplayStatics::DeleteGameInSlot(Slot, 0), TEXT("Only this verification's isolated save is removed"));
     R += FString::Printf(TEXT("RESULT failures=%d\n"), Failed);
+#endif
+    return R;
+}
+FString UEntertainerCombatEvents::RunEnemyCombatChecks()
+{
+    FString R;
+#if WITH_EDITOR
+    using EnemySkillTests::Number;using EnemySkillTests::Object;using EnemySkillTests::SetNumber;using EnemySkillTests::SetIDs;using EnemySkillTests::Call;using EnemySkillTests::HP;
+    int Failed=0;auto Check=[&](bool B,const FString& N){R+=(B?TEXT("PASS "):TEXT("FAIL "))+N+TEXT("\n");if(!B)++Failed;};
+    auto* GIClass=LoadClass<UGameInstance>(nullptr,TEXT("/Game/Blueprints/ProgressionSystem/GI_Core.GI_Core_C"));
+    auto* GI=NewObject<UGameInstance>(GEngine,GIClass);const FString Slot=TEXT("Codex_EnemyCombat_")+FGuid::NewGuid().ToString(EGuidFormats::Digits);
+    FindFProperty<FStrProperty>(GIClass,TEXT("Slot Name"))->SetPropertyValue_InContainer(GI,Slot);GI->InitializeStandalone(TEXT("EnemyCombatVerification"));auto* W=GI->GetWorld();
+    W->GetWorldSettings()->DefaultGameMode=AGameModeBase::StaticClass();W->SetGameMode(FURL());W->InitializeActorsForPlay(FURL());W->BeginPlay();W->SetBegunPlay(true);
+    auto* Local=NewObject<ULocalPlayer>(GEngine);GI->AddLocalPlayer(Local,FPlatformUserId::CreateFromInternalId(0));auto* PC=W->SpawnActor<APlayerController>();PC->SetPlayer(Local);PC->SetPlayerState(W->SpawnActor<APlayerState>());
+    FActorSpawnParameters P;P.SpawnCollisionHandlingOverride=ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+    auto* PlayerClass=LoadClass<ACharacter>(nullptr,TEXT("/Game/Blueprints/Agents/Player-Agent/BP_FirstPersonCharacter.BP_FirstPersonCharacter_C"));
+    auto* Player=W->SpawnActor<ACharacter>(PlayerClass,FVector(115,0,96),FRotator(0,180,0),P);PC->Possess(Player);Player->GetCharacterMovement()->DisableMovement();
+    auto* PlayerHealth=Object(Player,TEXT("AC_PlayerHealth"));SetNumber(PlayerHealth,TEXT("MaxHealth"),2000);SetNumber(PlayerHealth,TEXT("CurrentHealth"),2000);
+    auto* Save=Object(GI,TEXT("SaveGameRef"));SetIDs(Save,{TEXT("Entertainer_Unlock")});FindFProperty<FNameProperty>(Save->GetClass(),TEXT("EquippedSkillTree"))->SetPropertyValue_InContainer(Save,TEXT("Entertainer"));W->GetSubsystem<UEnemySkillScalingSubsystem>()->RefreshFromSkillTree();
+    auto* Combo=Player->FindComponentByClass<UEntertainerComponent>();Combo->RefreshUpgrades();Check(Combo->Stats.Unlocked&&Combo->Stats.Equipped,TEXT("Real Entertainer tree is unlocked and equipped"));
+    auto* Combat=Object(Player,TEXT("AC_CombatSystem"));
+    if(!Combat){for(auto* C:Player->GetComponents())if(C->GetClass()->GetName()==TEXT("AC_CombatSystem_C"))Combat=C;}
+    Check(Combat!=nullptr,TEXT("Real player melee component exists"));
+    auto* SanityClass=LoadClass<AActor>(nullptr,TEXT("/Game/ShaderMats/Sanity.Sanity_C"));
+    Check(!UGameplayStatics::GetActorOfClass(W,SanityClass),TEXT("World starts without a pre-placed insanity manager"));
+    auto* StopClass=LoadClass<UActorComponent>(nullptr,TEXT("/Game/Blueprints/CombatSystem/HitReact/AC_HitStop.AC_HitStop_C"));
+    auto Punch=[&](ACharacter* Enemy,double Amount){
+        if(auto* Hits=FindFProperty<FArrayProperty>(Combat->GetClass(),TEXT("HitActors")))FScriptArrayHelper(Hits,Hits->ContainerPtrToValuePtr<void>(Combat)).EmptyValues();
+        FHitResult Hit(Enemy,Enemy->GetCapsuleComponent(),Enemy->GetActorLocation(),FVector(-1,0,0));
+        Call(Combat,TEXT("ApplyDamageToActors"),[&](UFunction* F,void* Data){
+            auto* AmountProp=FindFProperty<FNumericProperty>(F,TEXT("Amount"));AmountProp->SetFloatingPointPropertyValue(AmountProp->ContainerPtrToValuePtr<void>(Data),Amount);
+            FindFProperty<FBoolProperty>(F,TEXT("Hit"))->SetPropertyValue_InContainer(Data,true);
+            auto* Hits=FindFProperty<FArrayProperty>(F,TEXT("Hits"));FScriptArrayHelper A(Hits,Hits->ContainerPtrToValuePtr<void>(Data));auto* Inner=CastFieldChecked<FStructProperty>(Hits->Inner);Inner->CopyCompleteValue(A.GetRawPtr(A.AddValue()),&Hit);
+        });
+    };
+    auto Advance=[&](ACharacter* Enemy,float Duration){
+        for(float T=0;T<Duration;T+=1.f/120){const float Dt=FMath::Min(1.f/120,Duration-T);
+            if(Enemy->ActorHasTag(TEXT("ProgressEnemy")))Enemy->Tick(Dt);
+            else for(FName Name:{FName(TEXT("UpdateResources")),FName(TEXT("UpdateBrain"))})Call(Enemy,Name,[&](UFunction* F,void* Data){FindFProperty<FNumericProperty>(F,TEXT("Delta"))->SetFloatingPointPropertyValue(FindFProperty<FNumericProperty>(F,TEXT("Delta"))->ContainerPtrToValuePtr<void>(Data),Dt);});
+            Enemy->GetMesh()->TickAnimation(Dt,false);Enemy->GetMesh()->RefreshBoneTransforms();
+            for(auto* C:Player->GetComponents())if(C->GetClass()->GetName()==TEXT("ProgressEnemyPlayerBridge"))C->TickComponent(Dt,LEVELTICK_All,nullptr);
+            if(auto* Bridge=Cast<AActor>(Object(Enemy,TEXT("InputBridge"))))Bridge->Tick(Dt);
+            ++GFrameCounter;W->GetTimerManager().Tick(Dt);
+        }
+    };
+    int Kills=0;
+    for(bool Native:{true,false})for(const TCHAR* Role:{TEXT("Brawler"),TEXT("Bruiser"),TEXT("Guard")})
+    {
+        const FString Name=(Native?FString(TEXT("BP_ProgressEnemy_")):FString(TEXT("BP_Enemy_")))+Role;
+        const FString Path=TEXT("/Game/Blueprints/Agents/EnemyINProgress/Archetypes/")+Name+TEXT(".")+Name+TEXT("_C");
+        auto* Class=LoadClass<ACharacter>(nullptr,*Path);auto* E=W->SpawnActor<ACharacter>(Class,FVector(0,0,96),FRotator::ZeroRotator,P);E->SetActorTickEnabled(false);E->GetCharacterMovement()->DisableMovement();
+        Check(Number(E,TEXT("TaserDamage"))==0&&Number(E,TEXT("TaserStunSeconds"))==.5,Name+TEXT(" has harmless half-second taser defaults"));
+        auto* Stop=NewObject<UActorComponent>(E,StopClass);E->AddInstanceComponent(Stop);Stop->RegisterComponent();
+        // Verify the guard does not accidentally suppress normal hit-stop behavior.
+        Call(Stop,TEXT("BeginHitStop"),[](UFunction* F,void* Data){for(const TCHAR* N:{TEXT("Duration"),TEXT("TimeDilation"),TEXT("ShakeSpeed"),TEXT("ShakeAmplitude")})if(auto* V=FindFProperty<FNumericProperty>(F,N))V->SetFloatingPointPropertyValue(V->ContainerPtrToValuePtr<void>(Data),FString(N)==TEXT("Duration")?.05:0);});
+        Check(E->CustomTimeDilation==0,Name+TEXT(" still allows ordinary hit-stop before an attack"));
+        ++GFrameCounter;W->GetTimerManager().Tick(0);++GFrameCounter;W->GetTimerManager().Tick(.2f);E->CustomTimeDilation=1;
+        Call(E,TEXT("NotifyPlayerDamage"),[&](UFunction* F,void* Data){FindFProperty<FObjectPropertyBase>(F,TEXT("Source"))->SetObjectPropertyValue_InContainer(Data,Player);});
+        const bool Heavy=FString(Role)==TEXT("Bruiser");
+        Call(E,TEXT("TryAttack"),[&](UFunction* F,void* Data){if(auto* V=FindFProperty<FIntProperty>(F,TEXT("Index")))V->SetPropertyValue_InContainer(Data,Heavy?1:0);if(auto* V=FindFProperty<FEnumProperty>(F,TEXT("Attack")))V->GetUnderlyingProperty()->SetIntPropertyValue(V->ContainerPtrToValuePtr<void>(Data),int64(Heavy?1:0));if(auto* V=FindFProperty<FByteProperty>(F,TEXT("Attack")))V->SetPropertyValue_InContainer(Data,Heavy?1:0);});
+        Check(Number(E,TEXT("State"))==3,Name+TEXT(" starts its role-specific committed attack"));
+        auto* Montage=E->GetMesh()->GetAnimInstance()->GetCurrentActiveMontage();const double BeforeHP=HP(E);
+        for(int I=0;I<6;++I)Punch(E,2);
+        Check(FMath::IsNearlyEqual(HP(E),BeforeHP-12,.02),Name+TEXT(" still takes damage during the committed attack"));
+        Check(Number(E,TEXT("State"))==3&&Montage&&E->GetMesh()->GetAnimInstance()->Montage_IsPlaying(Montage),Name+TEXT(" repeated real player punches do not replace its attack with hit reactions"));
+        Check(FMath::IsNearlyEqual(E->CustomTimeDilation,1.f),Name+TEXT(" real melee hit-stop cannot freeze the committed attack"));
+        const double TargetBefore=Number(PlayerHealth,TEXT("CurrentHealth"));Advance(E,1.8f);
+        Check(Number(PlayerHealth,TEXT("CurrentHealth"))<TargetBefore,Name+TEXT(" committed punch still reaches contact and damages the player"));
+        Combo->ResetRun();Punch(E,10000);++Kills;
+        auto* Sanity=UGameplayStatics::GetActorOfClass(W,SanityClass);
+        Check(HP(E)==0&&Sanity&&Number(Sanity,TEXT("CurrentSanity"))==FMath::Min(Kills,6),Name+TEXT(" actual melee kill awards exactly one insanity stack"));
+        Check(Combo->Combo>0&&Combo->LastAction.Contains(TEXT("Kill")),Name+TEXT(" actual melee kill awards Entertainer kill combo"));
+        const float ComboOnce=Combo->Combo;const double StackOnce=Number(Sanity,TEXT("CurrentSanity"));UEntertainerCombatEvents::EnemyKilled(E,false);Punch(E,10000);
+        Check(Combo->Combo==ComboOnce&&Number(Sanity,TEXT("CurrentSanity"))==StackOnce,Name+TEXT(" duplicate death notifications cannot duplicate stacks or combo"));
+        E->Destroy();Player->CustomTimeDilation=1;PC->ResetIgnoreMoveInput();
+    }
+    for(bool Native:{true,false})
+    {
+        const FString Name=Native?TEXT("BP_ProgressEnemy_Guard"):TEXT("BP_Enemy_Guard");const FString Path=TEXT("/Game/Blueprints/Agents/EnemyINProgress/Archetypes/")+Name+TEXT(".")+Name+TEXT("_C");
+        auto* E=W->SpawnActor<ACharacter>(LoadClass<ACharacter>(nullptr,*Path),FVector(-385,0,96),FRotator::ZeroRotator,P);E->SetActorTickEnabled(false);E->GetCharacterMovement()->DisableMovement();SetNumber(E,TEXT("TaserDamage"),999);
+        Call(E,TEXT("NotifyPlayerDamage"),[&](UFunction* F,void* Data){FindFProperty<FObjectPropertyBase>(F,TEXT("Source"))->SetObjectPropertyValue_InContainer(Data,Player);});
+        Combo->ResetRun();Combo->Combo=50;const double Before=Number(PlayerHealth,TEXT("CurrentHealth"));
+        Call(E,TEXT("TryAttack"),[](UFunction* F,void* Data){if(auto* V=FindFProperty<FIntProperty>(F,TEXT("Index")))V->SetPropertyValue_InContainer(Data,2);if(auto* V=FindFProperty<FEnumProperty>(F,TEXT("Attack")))V->GetUnderlyingProperty()->SetIntPropertyValue(V->ContainerPtrToValuePtr<void>(Data),int64(2));if(auto* V=FindFProperty<FByteProperty>(F,TEXT("Attack")))V->SetPropertyValue_InContainer(Data,2);});
+        Advance(E,.48f);
+        Check(Number(PlayerHealth,TEXT("CurrentHealth"))==Before&&Combo->Combo==50,Name+TEXT(" taser changes neither health nor combo even with stale damage override"));
+        Check(PC->IsMoveInputIgnored(),Name+TEXT(" taser still applies a short movement stun"));Advance(E,.52f);
+        Check(!PC->IsMoveInputIgnored(),Name+TEXT(" movement stun expires within half a second of contact"));E->Destroy();
+    }
+    // Capture receives the ordinary one-time kill reward, without a synthetic hit score.
+    for(const TCHAR* Path:{TEXT("/Game/Blueprints/Agents/EnemyINProgress/BP_ProgressEnemy.BP_ProgressEnemy_C"),TEXT("/Game/Blueprints/Agents/EnemyINProgress/BlueprintOnly/BP_Enemy.BP_Enemy_C")})
+    {
+        auto* Sanity=UGameplayStatics::GetActorOfClass(W,SanityClass);SetNumber(Sanity,TEXT("CurrentSanity"),0);
+        auto* E=W->SpawnActor<ACharacter>(LoadClass<ACharacter>(nullptr,Path),FVector(0,0,96),FRotator::ZeroRotator,P);Combo->ResetRun();
+        Check(UEntertainerCombatEvents::ApplyCaptureDamage(E,Player)&&Number(Sanity,TEXT("CurrentSanity"))==1,TEXT("Real capture kill grants one insanity stack"));
+        Check(FMath::IsNearlyEqual(Combo->Combo,Combo->Settings->KillScore),TEXT("Capture awards exactly one kill combo reward without an extra damage hit score"));E->Destroy();
+    }
+    W->EndPlay(EEndPlayReason::Quit);GI->Shutdown();W->DestroyWorld(false);GEngine->DestroyWorldContext(W);Check(UGameplayStatics::DeleteGameInSlot(Slot,0),TEXT("Only this verification's unique test save is removed"));
+    R+=FString::Printf(TEXT("RESULT failures=%d\n"),Failed);
 #endif
     return R;
 }

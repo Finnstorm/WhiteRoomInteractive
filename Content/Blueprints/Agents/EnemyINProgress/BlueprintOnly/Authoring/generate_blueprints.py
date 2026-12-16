@@ -118,7 +118,7 @@ class Graph:
     def health(this): return this.get('Health')
     def hp(this,v): return this.get(v,this.health(),HEALTH)
     def state(this,n): this.do('SetState',NewState=n)
-    def play(this,asset,rate=1): this.do('PlayAnimMontage',CH,AnimMontage=asset,InPlayRate=rate,StartSectionName='None')
+    def play(this,asset,rate=1): return this.do('PlayAnimMontage',CH,AnimMontage=asset,InPlayRate=rate,StartSectionName='None')
     def stop(this):
         controller=this.call('GetController',PAWN)
         this.do('StopMovement',CTRL,self=controller)
@@ -171,7 +171,7 @@ e=asset('BP_Enemy',CH,[
     var('PatrolSpeed',default=160),var('ChaseSpeed',default=360),var('MaximumSpeed',default=750),var('PatrolRadius',default=900),var('PatrolPause',default=1.5),var('SearchDuration',default=10),var('SearchRadius',default=500),
     var('SightRadius',default=1800),var('SightHalfAngle',default=65),var('ProximityRadius',default=250),var('ProximitySeconds',default=2.5),var('SightMemory',default=2),
     var('EnableLight','bool',True),var('EnableHeavy','bool',True),var('EnableTaser','bool',True),var('EnableBlock','bool',True),
-    var('LightDamage',default=12),var('HeavyDamage',default=25),var('TaserDamage',default=8),var('MeleeRange',default=160),var('TaserRange',default=1100),var('TaserMinimumRange',default=230),var('LightRate',default=1.35),var('HeavyRate',default=.75),var('HeavyChance',default=.35),var('MeleeWindup',default=.5),var('MeleeRecovery',default=.8),var('TaserWindup',default=.45),var('TaserShotInterval',default=1),var('TaserCooldown',default=6),var('TaserStunSeconds',default=1.25),var('BlockDuration',default=1.2),var('BlockCooldown',default=6),var('BlockChance',default=.25),var('BlockHalfAngle',default=100),
+    var('LightDamage',default=12),var('HeavyDamage',default=25),var('TaserDamage',default=0),var('MeleeRange',default=160),var('TaserRange',default=1100),var('TaserMinimumRange',default=230),var('LightRate',default=1.35),var('HeavyRate',default=.75),var('HeavyChance',default=.35),var('MeleeWindup',default=.5),var('MeleeRecovery',default=.8),var('TaserWindup',default=.45),var('TaserShotInterval',default=1),var('TaserCooldown',default=6),var('TaserStunSeconds',default=.5),var('BlockDuration',default=1.2),var('BlockCooldown',default=6),var('BlockChance',default=.25),var('BlockHalfAngle',default=100),
     var('TaserShots','int',2),var('BlockHits','int',3),var('TaserRecharge'),var('BlockRecharge'),var('ProximityTime'),var('UnseenTime'),var('SearchTime'),var('PauseTime'),var('DecisionTime'),var('RepathTime'),var('ActionTime'),var('ImpactTime'),var('BeamTime'),var('FinisherTime'),var('PreviousPlayerMode','enum','MOVE_Walking',enum='/Script/Engine.EMovementMode'),
     var('AttackIndex','int',0),var('AttackAccepted','bool',False),var('BlockAccepted','bool',False),var('PendingImpact','bool',False),var('Visible','bool',False),var('ClearSight','bool',False),var('HasGoal','bool',False),var('NearPlayer','bool',False),var('IncomingDamage'),var('HitWasBlocked','bool',False),var('ShotDamage'),var('AnimationRate',default=1),var('MinimumTaserDistance'),
     var('PursuitGoal','vector','0,0,0'),var('PatrolOrigin','vector','0,0,0'),var('LastKnownLocation','vector','0,0,0'),var('MoveGoal','vector','0,0,0'),var('BeamStart','vector','0,0,0'),var('BeamEnd','vector','0,0,0'),
@@ -181,7 +181,7 @@ e=asset('BP_Enemy',CH,[
     ob('PlayerFinisher','/Script/Engine.AnimMontage','/Game/Blueprints/CombatSystem/Animations/Superhuman_Choke_Lift_Montage.Superhuman_Choke_Lift_Montage'),
     ob('GuardMontage','/Script/Engine.AnimMontage'),
     ob('ActiveMeleeMontage','/Script/Engine.AnimMontage'),
-    var('ReloadingVisual','bool',False),var('DeathFromFinisher','bool',False),
+    var('ReloadingVisual','bool',False),var('ContactUsesNotify','bool',False),var('DeathFromFinisher','bool',False),
     ob('TaserMontage','/Script/Engine.AnimMontage'),ob('TaserReloadMontage','/Script/Engine.AnimMontage'),ob('BlockHitMontage','/Script/Engine.AnimMontage'),ob('DeathMontage','/Script/Engine.AnimMontage'),
     var('LightMontages','object','',array=True,**{'class':'/Script/Engine.AnimMontage'}),var('HeavyMontages','object','',array=True,**{'class':'/Script/Engine.AnimMontage'}),
     var('MeleeMontages','object','("/Game/Blueprints/Agents/Enemies/Animations/AI/Cross_Punch_Montage.Cross_Punch_Montage","/Game/Blueprints/Agents/Enemies/Animations/AI/Hook_Punch_Montage.Hook_Punch_Montage","/Game/Blueprints/Agents/Enemies/Animations/AI/Punching_Montage.Punching_Montage")',array=True,**{'class':'/Script/Engine.AnimMontage'})
@@ -261,10 +261,12 @@ def attackvalid():
         g.stop(); g.face(g.get('Target')); g.set('AttackIndex',g.inp('Index')); g.set('AnimationRate',g.get('LightRate')); g.branch(g.eq(g.inp('Index'),1),lambda:g.set('AnimationRate',g.get('HeavyRate')))
         g.set('ReloadingVisual',False)
         g.branch(g.eq(g.inp('Index'),2),lambda:(g.set('ImpactTime',g.get('TaserWindup')),g.set('ActionTime',g.add(g.get('TaserWindup'),g.get('TaserShotInterval')))),lambda:(g.set('ImpactTime',g.div(g.get('MeleeWindup'),g.max(.01,g.get('AnimationRate')))),g.set('ActionTime',g.div(g.add(g.get('MeleeWindup'),g.get('MeleeRecovery')),g.max(.01,g.get('AnimationRate'))))))
-        g.set('PendingImpact',True); g.set('AttackAccepted',True); g.state(3); g.do('AttackStarted','/Script/DungeonGuidance.EntertainerCombatEvents',Attacker=g.self())
+        g.set('ContactUsesNotify',False); g.set('PendingImpact',True); g.set('AttackAccepted',True); g.state(3); g.do('AttackStarted','/Script/DungeonGuidance.EntertainerCombatEvents',Attacker=g.self())
         g.do('Array_RemoveItem',AR,TargetArray=g.get('Tags',owner=ACT),Item='EnemyTaser')
         def melee(array):
-            pick=g.call('Array_Get',AR,TargetArray=g.get(array),Index=g.call('RandomIntegerInRange',M,Min=0,Max=1),out='Item'); g.set('ActiveMeleeMontage',pick); g.play(g.get('ActiveMeleeMontage'),g.get('AnimationRate'))
+            pick=g.call('Array_Get',AR,TargetArray=g.get(array),Index=g.call('RandomIntegerInRange',M,Min=0,Max=1),out='Item'); g.set('ActiveMeleeMontage',pick); played=g.play(g.get('ActiveMeleeMontage'),g.get('AnimationRate'))
+            g.set('ContactUsesNotify',g.both(g.gt(g.ref(played),0),g.call('HasMeleeContact','/Script/ProgressEnemy.ProgressEnemyAnimationLibrary',Montage=g.get('ActiveMeleeMontage'))))
+            g.set('ImpactTime',g.call('GetMeleeContactDelay','/Script/ProgressEnemy.ProgressEnemyAnimationLibrary',Montage=g.get('ActiveMeleeMontage'),PlayRate=g.get('AnimationRate'),FallbackDelay=g.get('ImpactTime')))
             length=g.call('GetPlayLength','/Script/Engine.AnimSequenceBase',self=g.get('ActiveMeleeMontage'))
             g.set('ActionTime',g.max(g.get('ActionTime'),g.add(g.div(length,g.max(.01,g.get('AnimationRate'))),.1)))
         def taser():
@@ -300,7 +302,7 @@ def resolve():
     distance=g.dist(g.loc(),g.loc(g.get('Target'))); front=g.ge(g.binary('Dot_VectorVector',g.call('GetActorForwardVector',ACT),g.norm(g.vsub(g.loc(g.get('Target')),g.loc()))),.25)
     inrange=g.either(g.both(taser,g.le(distance,g.get('TaserRange'))),g.both(g.ne(taser),g.le(distance,g.get('MeleeRange')),front))
     def hit():
-        g.do('DealPointDamage',COMBAT,self=g.get('Combat'),Victim=g.get('Target'),Amount=g.mul(g.get('ShotDamage'),g.add(1,g.mul(g.get('DamagePerLevel'),g.get('DamageLevel')))))
+        g.branch(g.ne(taser),lambda:g.do('DealPointDamage',COMBAT,self=g.get('Combat'),Victim=g.get('Target'),Amount=g.mul(g.get('ShotDamage'),g.add(1,g.mul(g.get('DamagePerLevel'),g.get('DamageLevel'))))))
         def stun():
             player=g.cast(g.get('Target'),PLAYER)
             g.branch(g.valid(player),lambda:g.branch(g.ne(g.get('Blocking',player,PLAYER)),lambda:g.do('ApplyStun',BRIDGE,self=g.get('InputBridge'),Seconds=g.get('TaserStunSeconds'))))
@@ -361,7 +363,7 @@ def brain():
     g.do('UpdateSenses',Delta=g.inp('Delta'))
     def attacking():
         g.set('ActionTime',g.sub(g.get('ActionTime'),g.inp('Delta'))); g.set('ImpactTime',g.sub(g.get('ImpactTime'),g.inp('Delta')))
-        g.branch(g.both(g.get('PendingImpact'),g.le(g.get('ImpactTime'),0)),lambda:g.do('ResolveAttack'))
+        g.branch(g.both(g.get('PendingImpact'),g.ne(g.get('ContactUsesNotify')),g.le(g.get('ImpactTime'),0)),lambda:g.do('ResolveAttack'))
         def recover():
             def reload():
                 g.set('ReloadingVisual',True); g.play(g.get('TaserReloadMontage')); g.set('ActionTime',g.call('GetPlayLength','/Script/Engine.AnimSequenceBase',self=g.get('TaserReloadMontage')))
@@ -398,8 +400,7 @@ def die():
     capsule=g.get('CapsuleComponent',owner=CH); g.do('SetCollisionEnabled',PRIM,self=capsule,NewType='NoCollision')
     g.branch(g.get('DeathFromFinisher'),lambda:g.do('BeginRagdoll'),lambda:(g.play(g.get('DeathMontage')),g.do('K2_SetTimer',K,Object=g.self(),FunctionName='BeginRagdoll',Time=.65,bLooping=False)))
     for widgetname in ['HealthWidget','FinishWidget','TaserBeam']: g.do('SetHiddenInGame',SCENE,self=g.get(widgetname),NewHidden=True,bPropagateToChildren=False)
-    sanity=g.do('GetActorOfClass',GS,ActorClass='/Game/ShaderMats/Sanity.Sanity_C'); so=g.cast(g.ref(sanity),'/Game/ShaderMats/Sanity.Sanity_C')
-    g.branch(g.valid(so),lambda:g.do('SanityActivation','/Game/ShaderMats/Sanity.Sanity_C',self=so)); g.do('SetLifeSpan',ACT,InLifespan=8)
+    g.do('EnemyKilled','/Script/DungeonGuidance.EntertainerCombatEvents',Enemy=g.self(),Finisher=g.get('DeathFromFinisher')); g.do('SetLifeSpan',ACT,InLifespan=8)
 g.branch(g.ne(g.eq(g.get('State'),6)),die)
 
 g=fun(e,'BeginRagdoll'); g.do('SetCollisionProfileName',PRIM,self=g.mesh(),InCollisionProfileName='Ragdoll',bUpdateOverlaps=True); g.do('SetSimulatePhysics',PRIM,self=g.mesh(),bSimulate=True)
@@ -433,7 +434,7 @@ def damage():
     g.do('ProcessDamage',HEALTH,self=g.health(),Amount=g.get('IncomingDamage')); g.do('DamageFeedback','/Script/DungeonGuidance.CombatEffectLibrary',WorldContextObject=g.self(),Amount=g.get('IncomingDamage'),Blocked=g.get('HitWasBlocked'))
     def react():
         g.set('PendingImpact',False); g.branch(g.eq(g.get('State'),3),lambda:g.state(1)); g.play(g.get('HitReaction')); g.set('DecisionTime',g.mul(g.get('DecisionInterval'),4/3.5))
-    g.branch(g.hp('Dead'),lambda:g.do('Die'),lambda:g.branch(g.ne(g.get('HitWasBlocked')),react,lambda:g.play(g.get('BlockHitMontage')))); g.do('UpdatePresentation')
+    g.branch(g.hp('Dead'),lambda:g.do('Die'),lambda:g.branch(g.ne(g.eq(g.get('State'),3)),lambda:g.branch(g.ne(g.get('HitWasBlocked')),react,lambda:g.play(g.get('BlockHitMontage'))))); g.do('UpdatePresentation')
 g.branch(g.both(g.lt(g.get('State'),5),g.gt(g.inp('Amount'),0)),damage)
 
 g=eventgraph(e); g.event('ReceiveBeginPlay',ACT)

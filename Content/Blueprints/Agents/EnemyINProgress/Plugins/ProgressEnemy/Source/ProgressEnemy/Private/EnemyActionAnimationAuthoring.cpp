@@ -32,6 +32,14 @@
 #include "UObject/SavePackage.h"
 #include "Misc/PackageName.h"
 #include "PreviewScene.h"
+#include "K2Node_CustomEvent.h"
+#include "K2Node_FunctionEntry.h"
+#include "K2Node_IfThenElse.h"
+#include "ProgressEnemyAnimationLibrary.h"
+#include "Animation/AnimSingleNodeInstance.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "HAL/FileManager.h"
 #endif
 
 #if WITH_EDITOR
@@ -49,7 +57,7 @@ bool Save(UObject* O) { O->MarkPackageDirty(); FSavePackageArgs A; A.TopLevelFla
 FString Canon(FName N) { FString S=N.ToString().ToLower(); S.ReplaceInline(TEXT("mixamorig:"),TEXT("")); S.ReplaceInline(TEXT("mixamorig"),TEXT("")); S.ReplaceInline(TEXT("_"),TEXT("")); return S; }
 UAnimSequence* Seq(const FString& P) { return LoadObject<UAnimSequence>(nullptr,*P); }
 FTransform Sample(UAnimSequence* S,FName Bone,double Time) { const auto& R=S->GetSkeleton()->GetReferenceSkeleton(); int32 I=R.FindBoneIndex(Bone); if(I==INDEX_NONE) { const FString C=Canon(Bone); for(int32 J=0;J<R.GetNum();++J) if(Canon(R.GetBoneName(J))==C){I=J;break;} } FTransform T=FTransform::Identity; if(I!=INDEX_NONE) S->GetBoneTransform(T,FSkeletonPoseBoneIndex(I),FMath::Clamp(Time,0.,double(S->GetPlayLength())),true); return T; }
-FTransform Retarget(UAnimSequence* S,const FReferenceSkeleton& R,int32 Bone,double Time)
+FTransform Retarget(UAnimSequence* S,const FReferenceSkeleton& R,int32 Bone,double Time,bool PreservePelvis=false)
 {
     const auto& SR=S->GetSkeleton()->GetReferenceSkeleton(); int32 SI=INDEX_NONE;
     for(int32 I=0;I<SR.GetNum();++I) if(Canon(SR.GetBoneName(I))==Canon(R.GetBoneName(Bone))) { SI=I; break; }
@@ -58,7 +66,7 @@ FTransform Retarget(UAnimSequence* S,const FReferenceSkeleton& R,int32 Bone,doub
     T.SetRotation((T.GetRotation()*Ref.GetRotation().Inverse()*A.GetRotation()).GetNormalized());
     const double Ratio=Ref.GetTranslation().Size()>1 ? T.GetTranslation().Size()/Ref.GetTranslation().Size() : 1;
     T.SetTranslation(T.GetTranslation()+(A.GetTranslation()-Ref.GetTranslation())*Ratio);
-    if(R.GetParentIndex(Bone)==INDEX_NONE) { const auto V=T.GetTranslation(); const auto Base=R.GetRefBonePose()[Bone].GetTranslation(); T.SetTranslation(FVector(Base.X,Base.Y,V.Z)); }
+    if(!PreservePelvis&&R.GetParentIndex(Bone)==INDEX_NONE) { const auto V=T.GetTranslation(); const auto Base=R.GetRefBonePose()[Bone].GetTranslation(); T.SetTranslation(FVector(Base.X,Base.Y,V.Z)); }
     return T;
 }
 struct Spec { FString Name,Source,Mode; double Length=0; };
@@ -73,9 +81,23 @@ TArray<Spec> Specs() { return {
  {TEXT("HitLeft"),TEXT("Combat/HitReactions/HitReactionSide2"),TEXT("base")}, {TEXT("HitRight"),TEXT("Combat/HitReactions/HitReactionSide"),TEXT("base")}, {TEXT("HitBody"),TEXT("Combat/HitReactions/HitReactionLower"),TEXT("base")},
  {TEXT("Jump"),TEXT("Jumping"),TEXT("base")}, {TEXT("Fall"),TEXT("Falling_Idle"),TEXT("base")}, {TEXT("Land"),TEXT("Falling_To_Landing"),TEXT("base")},
  {TEXT("Death"),TEXT("Idle"),TEXT("death"),.9}}; }
+// The previous enemy clips contain a complete, coordinated pelvis/leg performance.
+FString LegacyActionSource(const FString& Name)
+{
+    const FString AI=TEXT("/Game/Blueprints/Agents/Enemies/Animations/AI/Raw/");
+    const FString Hits=TEXT("/Game/Blueprints/CombatSystem/Animations/");
+    if(Name==TEXT("LightLeft")||Name==TEXT("HeavyElbow"))return AI+TEXT("Hook_Punch");
+    if(Name==TEXT("LightRight"))return AI+TEXT("Cross_Punch");
+    if(Name==TEXT("HeavyUppercut"))return AI+TEXT("Punching");
+    if(Name==TEXT("HitLeft"))return Hits+TEXT("EnemyHitReactionSide2");
+    if(Name==TEXT("HitRight"))return Hits+TEXT("EnemyHitReactionSide");
+    if(Name==TEXT("HitBody"))return Hits+TEXT("EnemyHitReactionLower");
+    return FString();
+}
 UAnimSequence* Bake(const FString& Path,USkeleton* Skeleton,const Spec& Def,UAnimSequence* Source=nullptr)
 {
-    if(!Source) Source=Seq(Player+Def.Source);
+    const FString LegacySource=LegacyActionSource(Def.Name);
+    if(!Source) Source=Seq(LegacySource.IsEmpty()?Player+Def.Source:LegacySource);
     if(!Source) return nullptr;
     auto* S=LoadObject<UAnimSequence>(nullptr,*Path);
     if(!S) S=NewObject<UAnimSequence>(CreatePackage(*Path),FName(*FPackageName::GetShortName(Path)),RF_Public|RF_Standalone);
@@ -90,8 +112,8 @@ UAnimSequence* Bake(const FString& Path,USkeleton* Skeleton,const Spec& Def,UAni
         FString Bone=Canon(R.GetBoneName(B)); const bool Arm=Bone.Contains(TEXT("arm"))||Bone.Contains(TEXT("shoulder"))||Bone.Contains(TEXT("hand")); const bool Spine=Bone.Contains(TEXT("spine"));
         for(int32 F=0;F<=Frames;++F)
         {
-            double T=F/30., U=double(F)/Frames; FTransform V=Retarget(Source,R,B,FMath::Fmod(T, double(Source->GetPlayLength())));
-            if(Def.Mode==TEXT("base")) V=Retarget(Source,R,B,FMath::Min(T,double(Source->GetPlayLength())));
+            double T=F/30., U=double(F)/Frames; FTransform V=Retarget(Source,R,B,FMath::Fmod(T, double(Source->GetPlayLength())),!LegacySource.IsEmpty());
+            if(Def.Mode==TEXT("base")) V=Retarget(Source,R,B,FMath::Min(T,double(Source->GetPlayLength())),!LegacySource.IsEmpty());
             const bool Block=Def.Mode==TEXT("block")||Def.Mode==TEXT("blockhit")||Def.Mode==TEXT("combat");
             const bool Aim=Def.Mode==TEXT("aim")||Def.Mode==TEXT("fire")||Def.Mode==TEXT("reload");
             if((Block||Aim)&&(Arm||Spine))
@@ -134,7 +156,7 @@ UAnimSequence* Bake(const FString& Path,USkeleton* Skeleton,const Spec& Def,UAni
             for(int32 B:{Upper,Lower}){TArray<FVector3f> P,Scale;TArray<FQuat4f> Q;for(const auto& Local:Poses){P.Add(FVector3f(Local[B].GetTranslation()));Q.Add(FQuat4f(Local[B].GetRotation()));Scale.Add(FVector3f(Local[B].GetScale3D()));}C.SetBoneTrackKeys(R.GetBoneName(B),P,Q,Scale,false);}
         }
     }
-    C.NotifyPopulated(); C.CloseBracket(false); S->bEnableRootMotion=false; S->bForceRootLock=true; S->PostEditChange(); return Save(S)?S:nullptr;
+    C.NotifyPopulated(); C.CloseBracket(false); S->bEnableRootMotion=false; S->bForceRootLock=false; S->PostEditChange(); return Save(S)?S:nullptr;
 }
 UAnimMontage* Montage(const FString& Path,UAnimSequence* Seq)
 {
@@ -248,7 +270,9 @@ FString UProgressEnemyEditorLibrary::BuildEnemyActionAnimations()
         auto* Legacy=LoadObject<UBlueprint>(nullptr,*LegacyPath);if(Legacy){auto* C=Cast<ACharacter>(Legacy->GeneratedClass->GetDefaultObject());C->GetMesh()->SetAnimInstanceClass(ABP->GeneratedClass);auto* Prop=CastField<FArrayProperty>(Property(C,TEXT("PunchAnims")));if(Prop){FScriptArrayHelper A(Prop,Prop->ContainerPtrToValuePtr<void>(C));A.EmptyValues();for(const TCHAR* K:{TEXT("LightLeft"),TEXT("LightRight"),TEXT("HeavyUppercut")})CastFieldChecked<FObjectPropertyBase>(Prop->Inner)->SetObjectPropertyValue(A.GetRawPtr(A.AddValue()),Montages[K]);}Save(Legacy);}
         Report+=FString::Printf(TEXT("PASS %s: %d sequences, %d montages, 3 blendspaces, generic animation Blueprint and enemy defaults\n"),*P.Name,Sequences.Num(),Montages.Num());
     }
-    return TEXT("PASS\n")+Report;
+    const FString Contacts=InstallEnemyMeleeContactTimes();
+    if(!Contacts.StartsWith(TEXT("PASS")))return Contacts;
+    return TEXT("PASS\n")+Report+Contacts;
 #else
     return TEXT("Editor only");
 #endif
@@ -287,3 +311,179 @@ FString UProgressEnemyEditorLibrary::VerifyEnemyActionAnimations()
 }
 
 
+FString UProgressEnemyEditorLibrary::RepairEnemyActionLegs()
+{
+#if WITH_EDITOR
+    using namespace EnemyActions;
+    int32 Replaced=0,Unlocked=0;
+    for(const auto& P:Profiles())
+    {
+        auto* Mesh=LoadObject<USkeletalMesh>(nullptr,*P.Mesh);
+        if(!Mesh)return TEXT("FAIL missing mesh ")+P.Name;
+        const FString Folder=Root+P.Name+TEXT("/");
+        for(const auto& D:Specs())
+        {
+            UAnimSequence* S=nullptr;
+            if(!LegacyActionSource(D.Name).IsEmpty())
+            {
+                S=Bake(Folder+TEXT("AS_")+D.Name,Mesh->GetSkeleton(),D);
+                if(!S||!Montage(Folder+TEXT("AM_")+D.Name,S))return TEXT("FAIL action ")+P.Name+TEXT(" ")+D.Name;
+                ++Replaced;
+            }
+            else S=Seq(Folder+TEXT("AS_")+D.Name);
+            if(!S)return TEXT("FAIL sequence ")+D.Name;
+            // These Mixamo rigs use Hips as their root. Locking that root removes
+            // the weight shift that the animated legs depend on. Actor movement
+            // remains controlled by CharacterMovement, with root motion disabled.
+            S->bForceRootLock=false;S->bEnableRootMotion=false;
+            S->PostEditChange();if(!Save(S))return TEXT("FAIL save ")+D.Name;
+            ++Unlocked;
+        }
+        auto* Finish=Seq(Folder+TEXT("AS_Finisher"));
+        if(Finish){Finish->bForceRootLock=false;Finish->bEnableRootMotion=false;Finish->PostEditChange();if(!Save(Finish))return TEXT("FAIL finisher save");++Unlocked;}
+    }
+    return FString::Printf(TEXT("PASS reused %d previous full-body attack/hit clips; preserved pelvis animation in %d sequences\n"),Replaced,Unlocked);
+#else
+    return TEXT("Editor only");
+#endif
+}
+
+FString UProgressEnemyEditorLibrary::VerifyEnemyActionLegs()
+{
+    FString Report;
+#if WITH_EDITOR
+    using namespace EnemyActions;
+    int32 Failures=0;
+    auto Check=[&](bool B,const FString& N){Report+=(B?TEXT("PASS "):TEXT("FAIL "))+N+TEXT("\n");if(!B)++Failures;};
+    FString CSV=TEXT("Rig,Action,Frame,Time,Bone,X,Y,Z\n");
+    FPreviewScene Preview(FPreviewScene::ConstructionValues().SetEditor(true).SetTransactional(false));
+    for(const auto& P:Profiles())
+    {
+        auto* Mesh=LoadObject<USkeletalMesh>(nullptr,*P.Mesh);const auto& R=Mesh->GetSkeleton()->GetReferenceSkeleton();
+        auto* C=Preview.GetWorld()->SpawnActor<ACharacter>();auto* Component=C->GetMesh();
+        Component->SetSkeletalMeshAsset(Mesh);Component->SetAnimationMode(EAnimationMode::AnimationSingleNode);
+        Component->SetUpdateAnimationInEditor(true);Component->VisibilityBasedAnimTickOption=EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+        for(const auto& D:Specs())
+        {
+            auto* S=Seq(Root+P.Name+TEXT("/AS_")+D.Name);
+            Check(S&&!S->bEnableRootMotion&&!S->bForceRootLock,P.Name+TEXT(" ")+D.Name+TEXT(" preserves the animated pelvis without actor root motion"));
+            if(!S||LegacyActionSource(D.Name).IsEmpty())continue;
+            Component->InitAnim(true);Component->SetAnimation(S);
+            bool RootMatches=true,LegsMatch=true,FeetBelowHips=true,Finite=true;
+            for(int32 F=0;F<=8;++F)
+            {
+                const float Time=FMath::Min(S->GetPlayLength()-.0001f,S->GetPlayLength()*F/8.f);
+                Component->SetPosition(Time,false);Component->TickAnimation(0,false);Component->RefreshBoneTransforms();
+                const auto& Actual=Component->GetComponentSpaceTransforms();
+                TArray<FTransform> Expected;Expected.SetNum(R.GetNum());
+                int32 Hips=INDEX_NONE;TArray<int32> Feet;
+                for(int32 B=0;B<R.GetNum();++B)
+                {
+                    FTransform Local;S->GetBoneTransform(Local,FSkeletonPoseBoneIndex(B),Time,true);
+                    const int32 Parent=R.GetParentIndex(B);Expected[B]=Parent==INDEX_NONE?Local:Local*Expected[Parent];
+                    const FString Bone=Canon(R.GetBoneName(B));
+                    if(Parent==INDEX_NONE)RootMatches&=Actual.IsValidIndex(B)&&Actual[B].Equals(Expected[B],.02);
+                    if(Bone==TEXT("hips"))Hips=B;
+                    if(Bone==TEXT("leftfoot")||Bone==TEXT("rightfoot"))Feet.Add(B);
+                    if(Actual.IsValidIndex(B))
+                    {
+                        Finite&=!Actual[B].ContainsNaN();
+                        if(Bone.Contains(TEXT("leg"))||Bone.Contains(TEXT("foot")))LegsMatch&=Actual[B].GetLocation().Equals(Expected[B].GetLocation(),.1);
+                        if(Bone==TEXT("hips")||Bone.Contains(TEXT("leg"))||Bone.Contains(TEXT("foot"))||Bone.Contains(TEXT("toe"))||Bone.Contains(TEXT("spine"))||Bone==TEXT("head")||Bone.Contains(TEXT("arm"))||Bone.Contains(TEXT("hand")))
+                        {
+                            const FVector V=Actual[B].GetLocation();CSV+=FString::Printf(TEXT("%s,%s,%d,%.5f,%s,%.5f,%.5f,%.5f\n"),*P.Name,*D.Name,F,Time,*Bone,V.X,V.Y,V.Z);
+                        }
+                    }
+                }
+                for(int32 Foot:Feet)FeetBelowHips&=Hips!=INDEX_NONE&&Actual.IsValidIndex(Foot)&&Actual[Hips].GetLocation().Z-Actual[Foot].GetLocation().Z>25;
+            }
+            const FString Label=P.Name+TEXT(" ")+D.Name;
+            Check(RootMatches,Label+TEXT(" evaluated pelvis follows its clip throughout the action"));
+            Check(LegsMatch&&Finite,Label+TEXT(" evaluated knees/feet preserve the full-body performance"));
+            Check(FeetBelowHips,Label+TEXT(" feet remain below the pelvis throughout the action"));
+        }
+        C->Destroy();
+    }
+    const FString Folder=FPaths::ProjectSavedDir()/TEXT("EnemyLegs");IFileManager::Get().MakeDirectory(*Folder,true);
+    FFileHelper::SaveStringToFile(CSV,*(Folder/TEXT("EvaluatedPoses.csv")));
+    Report+=FString::Printf(TEXT("RESULT failures=%d\n"),Failures);
+#endif
+    return Report;
+}
+FString UProgressEnemyEditorLibrary::InstallEnemyMeleeContactTimes()
+{
+#if WITH_EDITOR
+    using namespace EnemyActions;
+    FString Report=TEXT("PASS\n");
+    FString CSV=TEXT("Rig,Action,ContactSeconds,ForwardReach\n");
+    for(const auto& P:Profiles())
+    {
+        const FString Folder=Root+P.Name+TEXT("/");
+        const FString BPPath=P.Name==TEXT("Nurse")?TEXT("/Game/Blueprints/Agents/EnemyINProgress/BP_ProgressEnemy"):Folder+TEXT("BP_ProgressEnemy_")+P.Name;
+        auto* BP=LoadObject<UBlueprint>(nullptr,*BPPath);
+        const FTransform MeshToActor=CastChecked<ACharacter>(BP->GeneratedClass->GetDefaultObject())->GetMesh()->GetRelativeTransform();
+        for(const TCHAR* Action:{TEXT("LightLeft"),TEXT("LightRight"),TEXT("HeavyUppercut"),TEXT("HeavyElbow")})
+        {
+            auto* S=Seq(Folder+TEXT("AS_")+Action);auto* M=LoadObject<UAnimMontage>(nullptr,*(Folder+TEXT("AM_")+Action));
+            if(!S||!M)return TEXT("FAIL missing contact animation");
+            const auto& R=S->GetSkeleton()->GetReferenceSkeleton();
+            TArray<float> Reach;const int32 Count=FMath::CeilToInt(S->GetPlayLength()*120);
+            for(int32 F=0;F<=Count;++F)
+            {
+                TArray<FTransform> Pose;Pose.SetNum(R.GetNum());float Forward=-10000;
+                for(int32 B=0;B<R.GetNum();++B)
+                {
+                    FTransform Local;S->GetBoneTransform(Local,FSkeletonPoseBoneIndex(B),FMath::Min(F/120.f,S->GetPlayLength()),true);
+                    const int32 Parent=R.GetParentIndex(B);Pose[B]=Parent==INDEX_NONE?Local:Local*Pose[Parent];
+                    const FString Name=Canon(R.GetBoneName(B));
+                    if(Name==TEXT("lefthand")||Name==TEXT("righthand"))Forward=FMath::Max(Forward,float(MeshToActor.TransformPosition(Pose[B].GetLocation()).X));
+                }
+                Reach.Add(Forward);
+            }
+            const float Peak=FMath::Max(Reach);
+            int32 Contact=0;for(int32 F=1;F<Reach.Num();++F)if(Reach[F]>=Peak-.5f){Contact=F;break;}
+            const float Time=Contact/120.f;
+            M->Notifies.RemoveAll([](const FAnimNotifyEvent& E){return E.NotifyName==TEXT("EnemyMeleeContact")||Cast<UAnimNotify_ProgressEnemyMeleeContact>(E.Notify)!=nullptr;});
+            FAnimNotifyEvent Event;Event.NotifyName=TEXT("EnemyMeleeContact");Event.Notify=NewObject<UAnimNotify_ProgressEnemyMeleeContact>(M);Event.Link(M,Time);Event.TriggerTimeOffset=0;
+            M->Notifies.Add(Event);M->SortNotifies();M->PostEditChange();if(!Save(M))return TEXT("FAIL contact save");
+            CSV+=FString::Printf(TEXT("%s,%s,%.5f,%.2f\n"),*P.Name,Action,Time,Peak);
+            Report+=FString::Printf(TEXT("%s %s contact=%.3fs reach=%.1fcm\n"),*P.Name,Action,Time,Peak);
+        }
+    }
+    const FString Folder=FPaths::ProjectSavedDir()/TEXT("EnemyAnimationPlaytest");IFileManager::Get().MakeDirectory(*Folder,true);FFileHelper::SaveStringToFile(CSV,*(Folder/TEXT("ContactTimes.csv")));
+    return Report;
+#else
+    return TEXT("Editor only");
+#endif
+}
+FString UProgressEnemyEditorLibrary::InstallEnemyAttackProtection()
+{
+#if WITH_EDITOR
+    using namespace EnemyActions;
+    auto* BP=LoadObject<UBlueprint>(nullptr,TEXT("/Game/Blueprints/CombatSystem/HitReact/AC_HitStop"));
+    if(!BP)return TEXT("FAIL missing hit-stop component");
+    TArray<UEdGraph*> Graphs;BP->GetAllGraphs(Graphs);
+    for(auto* G:Graphs)for(UEdGraphNode* N:G->Nodes)
+        if(N->NodeComment==TEXT("Committed enemy attack hitstop guard"))return TEXT("PASS existing hitstop protection");
+    for(auto* G:Graphs)for(UEdGraphNode* N:G->Nodes)
+    {
+        auto* Event=Cast<UK2Node_CustomEvent>(N);
+        const bool Entry=(Event&&Event->CustomFunctionName==TEXT("BeginHitStop"))||(G->GetFName()==TEXT("BeginHitStop")&&N->IsA<UK2Node_FunctionEntry>());
+        if(!Entry)continue;
+        auto* Out=N->FindPin(UEdGraphSchema_K2::PN_Then);if(!Out)return TEXT("FAIL hitstop entry has no exec");
+        const auto Old=Out->LinkedTo;Out->BreakAllPinLinks();
+        auto* Owner=CallNode(G,UActorComponent::StaticClass(),TEXT("GetOwner"));
+        auto* Committed=CallNode(G,UProgressEnemyAnimationLibrary::StaticClass(),TEXT("IsEnemyAttackCommitted"));
+        auto* Branch=Node<UK2Node_IfThenElse>(G);Branch->AllocateDefaultPins();Branch->NodeComment=TEXT("Committed enemy attack hitstop guard");
+        const auto* Schema=GetDefault<UEdGraphSchema_K2>();
+        Schema->TryCreateConnection(Owner->GetReturnValuePin(),Committed->FindPinChecked(TEXT("Enemy")));
+        Schema->TryCreateConnection(Committed->GetReturnValuePin(),Branch->GetConditionPin());Schema->TryCreateConnection(Out,Branch->GetExecPin());
+        for(auto* Link:Old)Schema->TryCreateConnection(Branch->GetElsePin(),Link);
+        FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(BP);FCompilerResultsLog Log;FKismetEditorUtilities::CompileBlueprint(BP,EBlueprintCompileOptions::None,&Log);
+        return !Log.NumErrors&&Save(BP)?TEXT("PASS hitstop cannot freeze committed enemy attacks"):TEXT("FAIL hitstop protection compile/save");
+    }
+    return TEXT("FAIL missing BeginHitStop entry");
+#else
+    return TEXT("Editor only");
+#endif
+}

@@ -21,6 +21,10 @@ public:
     static FString BuildEnemyActionAnimations();
     UFUNCTION(BlueprintCallable, Category="Enemy|Editor")
     static FString VerifyEnemyActionAnimations();
+    UFUNCTION(BlueprintCallable, Category="Enemy|Editor") static FString InstallEnemyAttackProtection();
+    UFUNCTION(BlueprintCallable, Category="Enemy|Editor") static FString InstallEnemyMeleeContactTimes();
+    UFUNCTION(BlueprintCallable, Category="Enemy|Editor") static FString RepairEnemyActionLegs();
+    UFUNCTION(BlueprintCallable, Category="Enemy|Editor") static FString VerifyEnemyActionLegs();
     UFUNCTION(BlueprintCallable, Category="Enemy|Editor")
     static FString InspectBlueprint(const FString& Path);
     UFUNCTION(BlueprintCallable, Category="Enemy|Editor")
