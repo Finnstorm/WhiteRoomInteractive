@@ -186,6 +186,7 @@ class DUNGEONGUIDANCE_API UEntertainerCombatTracker : public UActorComponent
   public:
     float PreviousHP = 0;
     bool Suppress = false, KillAwarded = false, Finisher = false, DeathRewardsProcessed = false;
+    bool AmmoKillProcessed = false;
     TWeakObjectPtr<AActor> DamageSource;
     FName Category = TEXT("Melee");
     FName DeathCategory = TEXT("Melee");

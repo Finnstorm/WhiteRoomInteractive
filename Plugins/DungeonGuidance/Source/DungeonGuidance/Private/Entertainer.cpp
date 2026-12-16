@@ -624,6 +624,19 @@ void UEntertainerCombatEvents::BeforeDamage(UActorComponent *H)
 }
 void UEntertainerCombatEvents::AfterDamage(UActorComponent *H) { ProcessDamageResult(H, true); }
 void UEntertainerCombatEvents::AfterEnemyDamage(UActorComponent *H) { ProcessDamageResult(H, false); }
+static void CreditTaserKill(AActor* Enemy, UEntertainerCombatTracker* Tracker, bool Finisher)
+{
+    if (!Enemy->HasAuthority() || Tracker->AmmoKillProcessed) return;
+    AActor* Killer = Tracker->DamageSource.Get();
+    if (Finisher) Killer = UGameplayStatics::GetPlayerPawn(Enemy, 0);
+    if (!Killer)
+        if (auto* Victim = Cast<APawn>(Enemy))
+            if (Victim->LastHitBy) Killer = Victim->LastHitBy->GetPawn();
+    if (!Killer) return;
+    Tracker->AmmoKillProcessed = true;
+    if (auto* Hunter = Killer->FindComponentByClass<UBountyHunterComponent>())
+        Hunter->RefundTaserKill(Enemy);
+}
 void UEntertainerCombatEvents::ProcessDamageResult(UActorComponent *H, bool EmitFeedback)
 {
     if (!H)
@@ -655,7 +668,7 @@ void UEntertainerCombatEvents::ProcessDamageResult(UActorComponent *H, bool Emit
                         Finish ? Hero->Settings->FinisherScore : Hero->Settings->KillScore);
         }
     }
-    if(Now<=0)T->DeathCategory=T->Category;
+    if(Now<=0){T->DeathCategory=T->Category;CreditTaserKill(H->GetOwner(),T,T->Finisher || Flag(H,TEXT("FinisherActive")));}
     T->DamageSource.Reset();
     T->Category = TEXT("Melee");
     T->Finisher = false;
@@ -667,6 +680,7 @@ void UEntertainerCombatEvents::EnemyKilled(AActor* Enemy, bool Finisher)
     if(!H||!Enemy->HasAuthority()||!Enemy->ActorHasTag(TEXT("Enemy"))||Number(H,TEXT("CurrentHealth"))>0)return;
     auto* T=Tracker(Enemy);if(T->DeathRewardsProcessed)return;
     T->DeathRewardsProcessed=true;
+    CreditTaserKill(Enemy,T,Finisher);
     // The dungeon need not contain a pre-placed post-process/stack manager.
     if(auto* SanityClass=LoadClass<AActor>(nullptr,TEXT("/Game/ShaderMats/Sanity.Sanity_C"))) {
         AActor* Sanity=UGameplayStatics::GetActorOfClass(Enemy,SanityClass);

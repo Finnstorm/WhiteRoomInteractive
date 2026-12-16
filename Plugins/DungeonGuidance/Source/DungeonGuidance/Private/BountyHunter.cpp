@@ -70,7 +70,7 @@ bool Armed(AActor *Target)
     if (auto *C = Target->FindComponentByClass<UBountyHunterTargetComponent>())
         if (C->bCarriesStunGun)
             return true;
-    return ReadBool(Target, TEXT("bCarriesStunGun"));
+    return ReadBool(Target, TEXT("bCarriesStunGun")) || ReadBool(Target, TEXT("bEnableTaser")) || ReadBool(Target, TEXT("EnableTaser"));
 }
 void Feedback(UObject *Context, const FString &Text)
 {
@@ -555,12 +555,16 @@ void UBountyHunterComponent::EndPlay(EEndPlayReason::Type Reason)
         Input->ClearBindingsForObject(this);
     Super::EndPlay(Reason);
 }
-bool UBountyHunterComponent::DamageEnemy(AActor *Target, float Damage, const FHitResult &Hit, bool AllowRefund)
+void UBountyHunterComponent::RefundTaserKill(AActor *Enemy)
+{
+    if (Stats.Equipped && Stats.KillRefund && Armed(Enemy))
+        Bullets = FMath::Min(Bullets + 1, Stats.MaxBullets);
+}
+bool UBountyHunterComponent::DamageEnemy(AActor *Target, float Damage, const FHitResult &Hit)
 {
     auto *H = EnemyHealth(Target);
     if (!H || ReadNumber(H, TEXT("CurrentHealth")) <= 0)
         return false;
-    const bool WasArmed = Armed(Target);
     const float Before = ReadNumber(H, TEXT("CurrentHealth"));
     UEntertainerCombatEvents::SetDamageSource(Target, GetOwner(), TEXT("Ability"));
     auto* Pawn = Cast<APawn>(GetOwner());
@@ -569,8 +573,6 @@ bool UBountyHunterComponent::DamageEnemy(AActor *Target, float Damage, const FHi
         Pawn ? Pawn->GetController() : nullptr, GetOwner(), nullptr);
     bool Killed =
         !IsValid(Target) || Target->IsActorBeingDestroyed() || !IsValid(H) || ReadNumber(H, TEXT("CurrentHealth")) <= 0;
-    if (Killed && WasArmed && AllowRefund)
-        Bullets = FMath::Min(Bullets + 1, Stats.MaxBullets);
     return Killed || ReadNumber(H, TEXT("CurrentHealth")) < Before;
 }
 void UBountyHunterComponent::ResolveImpact(const FHitResult &Hit, const FBountyHunterStats &Fired)
@@ -579,7 +581,7 @@ void UBountyHunterComponent::ResolveImpact(const FHitResult &Hit, const FBountyH
         return;
     AActor *Direct = Hit.GetActor();
     UCombatEffectLibrary::PlayImpact(this,Fired.Explosion?2:1,Hit.ImpactPoint+Hit.ImpactNormal*3,Hit.ImpactNormal.Rotation());
-    if (DamageEnemy(Direct, Fired.Damage, Hit, Fired.KillRefund) && Fired.Stun && IsValid(Direct) &&
+    if (DamageEnemy(Direct, Fired.Damage, Hit) && Fired.Stun && IsValid(Direct) &&
         EnemyHealth(Direct) && ReadNumber(EnemyHealth(Direct), TEXT("CurrentHealth")) > 0)
     {
         auto *Status = Direct->FindComponentByClass<UBountyHunterTargetComponent>();
@@ -618,7 +620,7 @@ void UBountyHunterComponent::ResolveImpact(const FHitResult &Hit, const FBountyH
             if (GetWorld()->LineTraceSingleByChannel(Block, Origin, Aim, ECC_Visibility, Visibility) &&
                 Block.GetActor() != Target)
                 continue;
-            if (!DamageEnemy(Target, Fired.ExplosionDamage, Hit, Fired.KillRefund))
+            if (!DamageEnemy(Target, Fired.ExplosionDamage, Hit))
                 continue;
             if (auto *C = Cast<ACharacter>(Target))
             {

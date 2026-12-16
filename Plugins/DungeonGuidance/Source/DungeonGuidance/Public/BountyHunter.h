@@ -174,6 +174,7 @@ class DUNGEONGUIDANCE_API UBountyHunterComponent : public UActorComponent
     UFUNCTION(BlueprintCallable, Category = "Bounty Hunter") void CancelGunAction();
     UFUNCTION(BlueprintCallable, Category = "Bounty Hunter")
     void ResolveImpact(const FHitResult &Impact, const FBountyHunterStats &FiredStats);
+    void RefundTaserKill(AActor *Enemy);
     static FBountyHunterStats CalculateStats(const UBountyHunterSettings *Settings, const UDataTable *Upgrades,
                                              const TArray<FName> &Unlocked, bool Equipped);
     virtual void BeginPlay() override;
@@ -188,7 +189,7 @@ class DUNGEONGUIDANCE_API UBountyHunterComponent : public UActorComponent
     bool Alive() const;
     bool IsBlocking() const;
     USkeletalMeshComponent *PlayerMesh() const;
-    bool DamageEnemy(AActor *Target, float Damage, const FHitResult &Hit, bool AllowRefund);
+    bool DamageEnemy(AActor *Target, float Damage, const FHitResult &Hit);
     void InputFire()
     {
         TryFire();
