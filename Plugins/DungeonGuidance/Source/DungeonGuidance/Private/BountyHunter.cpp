@@ -374,8 +374,25 @@ bool UBountyHunterComponent::TryFire()
                 Gun->Barrel->SetMaterial(0, Settings->GunMaterial);
                 Gun->Grip->SetMaterial(0, Settings->GunMaterial);
             }
-            Gun->AttachToComponent(Mesh, FAttachmentTransformRules::SnapToTargetNotIncludingScale, TEXT("RightHand"));
+            USkeletalMeshComponent* GripMesh = Mesh;
+            TInlineComponentArray<USkeletalMeshComponent*> Meshes(C);
+            for (USkeletalMeshComponent* Candidate : Meshes)
+            {
+                if (Candidate->GetName().StartsWith(TEXT("FirstPersonArms")) && Candidate->DoesSocketExist(TEXT("RightHand")))
+                {
+                    GripMesh = Candidate;
+                    break;
+                }
+            }
+            Gun->AttachToComponent(GripMesh, FAttachmentTransformRules::SnapToTargetNotIncludingScale, TEXT("RightHand"));
             Gun->SetActorRelativeTransform(Settings->GunGripOffset);
+            if (GripMesh != Mesh && GripMesh->DoesSocketExist(TEXT("RightHandMiddle1")))
+            {
+                const FVector Wrist = GripMesh->GetSocketLocation(TEXT("RightHand"));
+                const FVector Knuckle = GripMesh->GetSocketLocation(TEXT("RightHandMiddle1"));
+                const FVector Palm = FMath::Lerp(Wrist, Knuckle, 0.75f);
+                Gun->AddActorWorldOffset(Palm - Gun->Grip->GetComponentLocation());
+            }
         }
     }
     if (Gun)

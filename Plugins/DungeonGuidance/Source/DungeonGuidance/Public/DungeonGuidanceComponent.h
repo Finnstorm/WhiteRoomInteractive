@@ -48,18 +48,13 @@ class DUNGEONGUIDANCE_API UDungeonGuidanceComponent : public UActorComponent
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Guidance|Door Pulse")
     TObjectPtr<UCurveFloat> PulseSpeedCurve;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Guidance|Smell", meta = (ClampMin = "1"))
-    float SmellHeightAboveFloor = 220;
+    float SmellHeightAboveFloor = 24;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Guidance|Smell", meta = (ClampMin = "0.1"))
     float SmellRadius = 2.f;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Guidance|Smell", meta = (ClampMin = "0"))
     float SmellWaveAmplitude = 4;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Guidance|Smell", meta = (ClampMin = "20"))
     float SmellSegmentLength = 150;
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Guidance|Smell", meta = (ClampMin = "0"))
-    float SmellViewLeadDistance = 300;
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Guidance|Smell", meta = (ClampMin = "0"))
-    float SmellViewLeadHeight = 35;
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Guidance|Smell", meta=(ClampMin="0.05")) float SmellLocalJoinRefreshSeconds=.25;
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Transient, Category="Guidance|Debug") TArray<FVector> VisibleSmellPath;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Guidance|Smell", meta=(ClampMin="0")) float SmellMaxHeightVariation=100;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Guidance|Smell")
@@ -160,9 +155,7 @@ class DUNGEONGUIDANCE_API UDungeonGuidanceComponent : public UActorComponent
     UPROPERTY(Transient) TArray<FVector> RouteDoors;
     UPROPERTY(Transient) TArray<FRotator> RouteDoorRotations;
     UPROPERTY(Transient) TArray<int32> RouteDoorRooms;
-    TArray<FVector> CachedSmellJoin;
-    int32 CachedSmellJoinSegment=-1, CachedSmellJoinVersion=-1;
-    float SmellJoinElapsed=1000;
+    TArray<FVector> ObjectiveSmellRoute;
     float RepathElapsed = 0;
     float PulseAge = 0;
     float PulseAccumulator = 0;

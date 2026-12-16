@@ -188,7 +188,7 @@ e=asset('BP_Enemy',CH,[
     var('MeleeMontages','object','("/Game/Blueprints/Agents/Enemies/Animations/AI/Cross_Punch_Montage.Cross_Punch_Montage","/Game/Blueprints/Agents/Enemies/Animations/AI/Hook_Punch_Montage.Hook_Punch_Montage","/Game/Blueprints/Agents/Enemies/Animations/AI/Punching_Montage.Punching_Montage")',array=True,**{'class':'/Script/Engine.AnimMontage'})
 ],mesh=NURSE,animclass=cls('ABP_Enemy'),defaults={'AIControllerClass':AIC,'AutoPossessAI':'PlacedInWorldOrSpawned','bUseControllerRotationYaw':'False','bCanBeDamaged':'True','Tags':'("Enemy","BlueprintOnlyEnemy")','PrimaryActorTick':'(bCanEverTick=True,bStartWithTickEnabled=True,TickInterval=0.05)'},mesh_properties={'RelativeLocation':'(X=0,Y=0,Z=-90)','RelativeRotation':'(Pitch=0,Yaw=260,Roll=0)'},movement={'bOrientRotationToMovement':'True','MaxWalkSpeed':'160','RotationRate':'(Pitch=0,Yaw=400,Roll=0)'},components=[
     dict(name='Health',**{'class':HEALTH}),dict(name='Combat',**{'class':COMBAT}),
-    widget('HealthWidget',125,HB),widget('FinishWidget',155,'/Game/Blueprints/CombatSystem/Combat/Finisher/WBP_Finish.WBP_Finish_C',True),
+    widget('HealthWidget',125,HB),widget('FinishWidget',12,'/Game/Blueprints/CombatSystem/Combat/Finisher/WBP_Finish.WBP_Finish_C',True),
     dict(name='TaserBeam',**{'class':SM},properties={'StaticMesh':'/Engine/BasicShapes/Cylinder.Cylinder','bHiddenInGame':'True','CastShadow':'False','bAbsoluteLocation':'True','bAbsoluteRotation':'True','bAbsoluteScale':'True'})])
 
 g=fun(e,'AttackEnabled',[arg('Index','int')],[arg('Enabled','bool')],True)

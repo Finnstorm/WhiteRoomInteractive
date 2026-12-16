@@ -285,6 +285,7 @@ void UDungeonGuidanceComponent::SetObjective(bool Exit)
     bScentRouteComplete = false;
     ScentPrefixLastRoom = -1;
     LastScentRouteFailure.Reset();
+    ObjectiveSmellRoute.Reset();
     FloorRoute.Reset();
     RouteRooms.Reset();
     RouteDoors.Reset();
@@ -876,7 +877,6 @@ void UDungeonGuidanceComponent::SetSmellStatus(const FString &Status)
 void UDungeonGuidanceComponent::UpdateSmell(float Dt)
 {
     VisibleSmellPath.Reset();
-    SmellJoinElapsed+=Dt;
     VisibleSmellSegments = 0;
     for (USplineMeshComponent *C : ScentMeshes)
         if (C)
@@ -896,74 +896,15 @@ void UDungeonGuidanceComponent::UpdateSmell(float Dt)
         SetSmellStatus(TEXT("Missing scent mesh or material"));
         return;
     }
-    if (FloorRoute.Num() < 2)
+    if (ObjectiveSmellRoute.IsEmpty() && bScentRouteComplete && FloorRoute.Num() >= 2)
+        ObjectiveSmellRoute = FloorRoute;
+    const TArray<FVector>& Path = ObjectiveSmellRoute.IsEmpty() ? FloorRoute : ObjectiveSmellRoute;
+    if (Path.Num() < 2)
     {
         SetSmellStatus(LastScentRouteFailure.IsEmpty() ? TEXT("No scent route available") : LastScentRouteFailure);
         return;
     }
-    if (!bScentRouteComplete &&
-        RouteRooms.IndexOfByKey(RoomAtLocation(Player()->GetActorLocation())) > ScentPrefixLastRoom)
-    {
-        SetSmellStatus(LastScentRouteFailure);
-        return;
-    }
-    FVector Ground;
-    if (!GroundAt(Player()->GetActorLocation(), Ground))
-    {
-        SetSmellStatus(TEXT("No floor detected below player"));
-        return;
-    }
-    if(!bScentRouteComplete&&FloorRoute.Num()>1)
-    {
-        FVector Direction=(FloorRoute.Last()-FloorRoute[FloorRoute.Num()-2]).GetSafeNormal2D();
-        if(FVector::DotProduct(Ground-FloorRoute.Last(),Direction)>AgentRadius)
-        {SetSmellStatus(TEXT("Player passed verified trail prefix; waiting for route refresh"));return;}
-    }
-    FVector Start=Ground;
-    if(SmellViewLeadDistance>0)
-        if(auto* Pawn=Cast<APawn>(Player()))
-            if(auto* PC=Cast<APlayerController>(Pawn->GetController()))
-            {
-                FVector Eye;FRotator View;PC->GetPlayerViewPoint(Eye,View);
-                FVector Lead=Eye+View.Vector()*SmellViewLeadDistance+FRotationMatrix(View).GetUnitAxis(EAxis::Z)*SmellViewLeadHeight;
-                FHitResult Hit;
-                if(GetWorld()->SweepSingleByChannel(Hit,Eye,Lead,FQuat::Identity,ECC_Visibility,FCollisionShape::MakeSphere(SmellRadius+SmellWaveAmplitude+5),QueryParams()))
-                    Lead=FMath::Lerp(Eye,Lead,FMath::Max(0.f,Hit.Time-.06f));
-                Start=Lead-FVector(0,0,SmellHeightAboveFloor);
-            }
-
-    const FVector Lift(0,0,SmellHeightAboveFloor);
-    int Best=-1;double Distance=MAX_dbl;FVector Join=FVector::ZeroVector;
-    // Project the visible start, rather than the player, onto the route. This avoids a backwards loop.
-    for(int I=0;I<FloorRoute.Num()-1;++I)
-    {
-        FVector Q=FMath::ClosestPointOnSegment(Start,FloorRoute[I],FloorRoute[I+1]);double D=FVector::DistSquared(Start,Q);
-        if(D<Distance&&ScentSegmentClear(Start+Lift,Q+Lift)){Distance=D;Join=Q;Best=I;}
-    }
-    TArray<FVector> Path;
-    if(Best>=0){Path={Start,Join};}
-    else
-    {
-        // An obstacle separates the camera lead from the route: search a local join at a bounded rate.
-        Distance=MAX_dbl;
-        for(int I=0;I<FloorRoute.Num()-1;++I)
-        {
-            FVector Q=FMath::ClosestPointOnSegment(Ground,FloorRoute[I],FloorRoute[I+1]);double D=FVector::DistSquared(Ground,Q);
-            if(D<Distance&&ScentSegmentClear(Ground+Lift,Q+Lift)){Distance=D;Join=Q;Best=I;}
-        }
-        if(Best<0){SetSmellStatus(TEXT("Cannot join cached trail without crossing geometry; waiting for route refresh"));return;}
-        if(CachedSmellJoinVersion!=RouteBuildCount||SmellJoinElapsed>=FMath::Max(.05f,SmellLocalJoinRefreshSeconds))
-        {
-            SmellJoinElapsed=0;CachedSmellJoin.Reset();CachedSmellJoinVersion=RouteBuildCount;CachedSmellJoinSegment=Best;
-            if(!LocalScentPath(Start,Join,RoomAtLocation(Player()->GetActorLocation()),CachedSmellJoin,false))
-            {SetSmellStatus(TEXT("Cannot safely connect camera lead to route"));return;}
-        }
-        Path=CachedSmellJoin;Best=CachedSmellJoinSegment;
-        if(Path.Num()<2||!ScentSegmentClear(Start+Lift,Path[1]+Lift)){SetSmellStatus(TEXT("Updating local scent join"));return;}
-        Path[0]=Start;
-    }
-    for(int I=Best+1;I<FloorRoute.Num();++I)
-        if(Path.IsEmpty()||!FloorRoute[I].Equals(Path.Last(),1))Path.Add(FloorRoute[I]);
+    const FVector Lift(0, 0, SmellHeightAboveFloor);
     for(FVector Point:Path)VisibleSmellPath.Add(Point+Lift);
     float TotalLength = 0;
     for (int I = 1; I < Path.Num(); ++I)
@@ -1009,7 +950,7 @@ void UDungeonGuidanceComponent::UpdateSmell(float Dt)
         }
     }
     VisibleSmellSegments = MeshIndex;
-    SetSmellStatus(bScentRouteComplete ? TEXT("Visible") : TEXT("Visible: verified part of route"));
+    SetSmellStatus(!ObjectiveSmellRoute.IsEmpty() ? TEXT("Visible") : TEXT("Visible: verified part of route"));
 }
 void UDungeonGuidanceComponent::TickComponent(float Dt, ELevelTick TickType, FActorComponentTickFunction *Function)
 {
@@ -1029,13 +970,8 @@ void UDungeonGuidanceComponent::TickComponent(float Dt, ELevelTick TickType, FAc
         for (AActor *A : DoorFrames)
             if (A)
                 A->SetActorHiddenInGame(true);
-        for (USplineMeshComponent *C : ScentMeshes)
-            if (C)
-                C->SetHiddenInGame(true);
         ActiveDoorCount = 0;
-        VisibleSmellSegments = 0;
-        SetSmellStatus(bHasCalculatedRoute ? TEXT("Player left cached route; waiting for route refresh cooldown")
-                                           : TEXT("Waiting for first objective route"));
+        UpdateSmell(Dt);
         return;
     }
     if (ObjectiveElapsed >= DoorHintDelaySeconds)

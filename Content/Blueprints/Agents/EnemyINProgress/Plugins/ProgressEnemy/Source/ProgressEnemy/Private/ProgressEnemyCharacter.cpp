@@ -53,7 +53,7 @@ AProgressEnemyCharacter::AProgressEnemyCharacter()
     GetMesh()->SetRelativeLocationAndRotation(FVector(0, 0, -96), FRotator(0, -90, 0));
     FinisherPrompt = CreateDefaultSubobject<UWidgetComponent>(TEXT("FinisherPrompt"));
     FinisherPrompt->SetupAttachment(GetRootComponent());
-    FinisherPrompt->SetRelativeLocation(FVector(0, 0, 125));
+    FinisherPrompt->SetRelativeLocation(FVector(0, 0, 12));
     FinisherPrompt->SetWidgetSpace(EWidgetSpace::Screen);
     FinisherPrompt->SetDrawSize(FVector2D(80, 80));
     FinisherPrompt->SetCollisionEnabled(ECollisionEnabled::NoCollision);
