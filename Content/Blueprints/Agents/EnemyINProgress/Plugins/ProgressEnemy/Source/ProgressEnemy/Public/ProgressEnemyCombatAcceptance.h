@@ -30,6 +30,10 @@ class PROGRESSENEMY_API AProgressEnemyCombatAcceptance : public AActor
     bool Ready = false, Done = false, BlueprintFamily = false, Committed = true, KillDone = false,
          DuplicateDone = false, TaserStarted = false, StunSeen = false, StunReleased = false;
     FString Report, CSV, Folder;
+    bool FinisherMode=false, PromptHiddenChecked=false, PromptShownAgain=false;
+    float FinisherMaximumGap=0;
+    void StartFinisherStage();
+    void TickFinisherStage();
     void Setup();
     void StartStage();
     void TickStage(float Delta);

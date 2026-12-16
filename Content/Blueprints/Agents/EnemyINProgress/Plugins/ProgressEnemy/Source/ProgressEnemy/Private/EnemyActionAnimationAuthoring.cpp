@@ -112,8 +112,9 @@ UAnimSequence* Bake(const FString& Path,USkeleton* Skeleton,const Spec& Def,UAni
         FString Bone=Canon(R.GetBoneName(B)); const bool Arm=Bone.Contains(TEXT("arm"))||Bone.Contains(TEXT("shoulder"))||Bone.Contains(TEXT("hand")); const bool Spine=Bone.Contains(TEXT("spine"));
         for(int32 F=0;F<=Frames;++F)
         {
-            double T=F/30., U=double(F)/Frames; FTransform V=Retarget(Source,R,B,FMath::Fmod(T, double(Source->GetPlayLength())),!LegacySource.IsEmpty());
-            if(Def.Mode==TEXT("base")) V=Retarget(Source,R,B,FMath::Min(T,double(Source->GetPlayLength())),!LegacySource.IsEmpty());
+            const bool PreservePelvis=!LegacySource.IsEmpty()||Def.Name==TEXT("Finisher");
+            double T=F/30., U=double(F)/Frames; FTransform V=Retarget(Source,R,B,FMath::Fmod(T, double(Source->GetPlayLength())),PreservePelvis);
+            if(Def.Mode==TEXT("base")) V=Retarget(Source,R,B,FMath::Min(T,double(Source->GetPlayLength())),PreservePelvis);
             const bool Block=Def.Mode==TEXT("block")||Def.Mode==TEXT("blockhit")||Def.Mode==TEXT("combat");
             const bool Aim=Def.Mode==TEXT("aim")||Def.Mode==TEXT("fire")||Def.Mode==TEXT("reload");
             if((Block||Aim)&&(Arm||Spine))
@@ -272,7 +273,9 @@ FString UProgressEnemyEditorLibrary::BuildEnemyActionAnimations()
     }
     const FString Contacts=InstallEnemyMeleeContactTimes();
     if(!Contacts.StartsWith(TEXT("PASS")))return Contacts;
-    return TEXT("PASS\n")+Report+Contacts;
+    const FString Finishers=RepairEnemyFinishers();
+    if(!Finishers.StartsWith(TEXT("PASS")))return Finishers;
+    return TEXT("PASS\n")+Report+Contacts+Finishers;
 #else
     return TEXT("Editor only");
 #endif
@@ -343,6 +346,54 @@ FString UProgressEnemyEditorLibrary::RepairEnemyActionLegs()
         if(Finish){Finish->bForceRootLock=false;Finish->bEnableRootMotion=false;Finish->PostEditChange();if(!Save(Finish))return TEXT("FAIL finisher save");++Unlocked;}
     }
     return FString::Printf(TEXT("PASS reused %d previous full-body attack/hit clips; preserved pelvis animation in %d sequences\n"),Replaced,Unlocked);
+#else
+    return TEXT("Editor only");
+#endif
+}
+
+FString UProgressEnemyEditorLibrary::RepairEnemyFinishers()
+{
+#if WITH_EDITOR
+    using namespace EnemyActions;
+    auto* Original=LoadObject<UAnimMontage>(nullptr,TEXT("/Game/Blueprints/CombatSystem/Animations/EnemyFinisherStruggleSuperrMontageGayMan"));
+    if(!Original||Original->SlotAnimTracks.IsEmpty())return TEXT("FAIL original finisher missing");
+    FString Report=TEXT("PASS restored complete original finisher montage timing and all segments\n");
+    for(const auto& P:Profiles())
+    {
+        auto* Mesh=LoadObject<USkeletalMesh>(nullptr,*P.Mesh);
+        const FString Folder=Root+P.Name+TEXT("/");
+        auto* M=LoadObject<UAnimMontage>(nullptr,*(Folder+TEXT("AM_Finisher")));
+        if(!Mesh||!M)return TEXT("FAIL finisher rig asset ")+P.Name;
+        M->SlotAnimTracks=Original->SlotAnimTracks;
+        TMap<UAnimSequence*,UAnimSequence*> Baked;
+        for(auto& Slot:M->SlotAnimTracks)
+        {
+            // These rigs' animation Blueprints consume DefaultSlot.
+            Slot.SlotName=TEXT("DefaultSlot");
+            for(auto& Segment:Slot.AnimTrack.AnimSegments)
+            {
+                auto* Source=Cast<UAnimSequence>(Segment.GetAnimReference());
+                if(!Source)return TEXT("FAIL unsupported finisher segment");
+                auto* Target=Baked.FindRef(Source);
+                if(!Target)
+                {
+                    const FString Name=Baked.IsEmpty()?TEXT("AS_Finisher"):FString::Printf(TEXT("AS_Finisher_%d"),Baked.Num());
+                    Target=Bake(Folder+Name,Mesh->GetSkeleton(),{TEXT("Finisher"),TEXT(""),TEXT("base"),0},Source);
+                    if(!Target)return TEXT("FAIL bake finisher");
+                    Baked.Add(Source,Target);
+                }
+                Report+=FString::Printf(TEXT("%s source=%s start=%.3f end=%.3f rate=%.3f loops=%d position=%.3f\n"),*P.Name,*Source->GetPathName(),Segment.AnimStartTime,Segment.AnimEndTime,Segment.AnimPlayRate,Segment.LoopingCount,Segment.StartPos);
+                Segment.SetAnimReference(Target);
+            }
+        }
+        M->SetSkeleton(Mesh->GetSkeleton());M->SetCompositeLength(Original->GetPlayLength());
+        M->BlendIn=Original->BlendIn;M->BlendOut=Original->BlendOut;
+        // Hold the final struggle pose until the paired finisher kills/ragdolls it.
+        M->bEnableAutoBlendOut=false;M->CompositeSections=Original->CompositeSections;
+        M->PostEditChange();if(!Save(M))return TEXT("FAIL save finisher montage");
+        Report+=FString::Printf(TEXT("%s duration=%.3f\n"),*P.Name,M->GetPlayLength());
+    }
+    return Report;
 #else
     return TEXT("Editor only");
 #endif

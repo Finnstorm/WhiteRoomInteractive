@@ -68,7 +68,8 @@ void AProgressEnemyCombatAcceptance::Setup()
         return;
     }
     BlueprintFamily = FParse::Param(FCommandLine::Get(), TEXT("EnemyCombatAcceptanceBlueprint"));
-    Folder = FPaths::ProjectSavedDir() / TEXT("EnemyCombatAcceptance") /
+    FinisherMode = FParse::Param(FCommandLine::Get(), TEXT("EnemyFinisherAcceptance"));
+    Folder = FPaths::ProjectSavedDir() / (FinisherMode?TEXT("EnemyFinishers"):TEXT("EnemyCombatAcceptance")) /
              (BlueprintFamily ? TEXT("Blueprint") : TEXT("Native"));
     IFileManager::Get().MakeDirectory(*Folder, true);
     Report = FString::Printf(TEXT("Standalone rendered game: %s enemy family\n"),
@@ -128,7 +129,8 @@ void AProgressEnemyCombatAcceptance::Setup()
     TArray<USkeletalMeshComponent *> Meshes;
     Hero->GetComponents(Meshes);
     for (auto *M : Meshes)
-        M->SetVisibility(false, true);
+        M->SetVisibility(FinisherMode, true);
+    if(FinisherMode)Hero->GetMesh()->SetOwnerNoSee(false);
     Camera = GetWorld()->SpawnActor<ACameraActor>(FVector(460, -800, 320), FRotator::ZeroRotator);
     Camera->SetActorRotation((FVector(40, 0, 95) - Camera->GetActorLocation()).Rotation());
     Camera->GetCameraComponent()->FieldOfView = 65;
@@ -166,13 +168,13 @@ void AProgressEnemyCombatAcceptance::Setup()
         Enemies.Add(E);
         TArray<UWidgetComponent *> Widgets;
         E->GetComponents(Widgets);
-        for (auto *W : Widgets)
+        if(!FinisherMode)for (auto *W : Widgets)
             W->SetVisibility(false, true);
         auto *T = Text(FVector(0, (I - 1) * 300, 215), 13);
         T->SetText(FText::FromString(FString(RoleName(I)) + TEXT(" | waiting")));
         Labels.Add(T);
     }
-    UWidgetLayoutLibrary::RemoveAllWidgets(this);
+    if(!FinisherMode)UWidgetLayoutLibrary::RemoveAllWidgets(this);
     Ready = true;
     FTimerHandle H;
     GetWorldTimerManager().SetTimer(H, this, &AProgressEnemyCombatAcceptance::StartStage, 1.f, false);
@@ -267,6 +269,7 @@ bool AProgressEnemyCombatAcceptance::Attack(ACharacter *E, int32 Type)
 void AProgressEnemyCombatAcceptance::StartStage()
 {
 #if WITH_EDITOR
+    if(FinisherMode){StartFinisherStage();return;}
     if (Done)
         return;
     ++Stage;
@@ -329,6 +332,7 @@ void AProgressEnemyCombatAcceptance::Tick(float Delta)
     if (!Ready || Done || Stage < 0)
         return;
     StageTime += Delta;
+    if(FinisherMode){TickFinisherStage();return;}
     TickStage(Delta);
 #endif
 }

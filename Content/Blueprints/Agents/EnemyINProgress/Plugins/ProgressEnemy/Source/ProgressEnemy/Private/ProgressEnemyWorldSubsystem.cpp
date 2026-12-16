@@ -21,7 +21,7 @@ void UProgressEnemyWorldSubsystem::OnWorldBeginPlay(UWorld& World)
 {
     Super::OnWorldBeginPlay(World);
 #if WITH_EDITOR
-    if(FParse::Param(FCommandLine::Get(),TEXT("EnemyCombatAcceptance"))) { World.SpawnActor<AProgressEnemyCombatAcceptance>();return; }
+    if(FParse::Param(FCommandLine::Get(),TEXT("EnemyCombatAcceptance")) || FParse::Param(FCommandLine::Get(),TEXT("EnemyFinisherAcceptance"))) { World.SpawnActor<AProgressEnemyCombatAcceptance>();return; }
     if (FParse::Param(FCommandLine::Get(),TEXT("EnemyAnimationPlaytest"))) { World.SpawnActor<AProgressEnemyAnimationPlaytest>(); return; }
 #endif
     if (World.GetNetMode() == NM_Client || !GetDefault<UProgressEnemySettings>()->bAutoCreateDungeonSpawner || !World.GetMapName().Contains(TEXT("ProceduralDungeon"))) return;

@@ -17,6 +17,7 @@
 #include "Materials/MaterialInterface.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Blueprint/UserWidget.h"
+#include "Animation/WidgetAnimation.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/DamageType.h"
@@ -219,7 +220,8 @@ void AProgressEnemyCharacter::Tick(float Delta)
 {
     Super::Tick(Delta);
     if (BeamTime > 0 && (BeamTime -= Delta) <= 0) TaserBeam->SetHiddenInGame(true);
-    if (!HasAuthority() || State == EProgressEnemyState::Dead || State == EProgressEnemyState::Finishing) return;
+    if (!HasAuthority() || State == EProgressEnemyState::Dead) return;
+    if (State == EProgressEnemyState::Finishing) { AlignFinisher(); return; }
     Resources.Tick(Delta, GetMaximumBlockHits());
     SyncResources();
     DecisionTime -= Delta;
@@ -541,18 +543,28 @@ void AProgressEnemyCharacter::UpdateHealthPresentation()
     Call(Bar, TEXT("SetFillLevel"), [&](UFunction* F, uint8* Params) { ParamNumber(F, Params, TEXT("Level"), CurrentHealth / MaximumHealth); });
     if (FinisherPrompt)
     {
+        const bool Show=CanBeFinished();
+        const bool WasHidden=FinisherPrompt->bHiddenInGame || !FinisherPrompt->IsVisible();
         if (CanBeFinished() && !FinisherPrompt->GetWidget())
         {
             UClass* WidgetClass = LoadClass<UUserWidget>(nullptr, TEXT("/Game/Blueprints/CombatSystem/Combat/Finisher/WBP_Finish.WBP_Finish_C"));
             auto* PC = UGameplayStatics::GetPlayerController(this, 0);
             if (WidgetClass && PC && PC->GetLocalPlayer())
             {
-                UUserWidget* Widget = CreateWidget<UUserWidget>(GetWorld(), WidgetClass);
+                UUserWidget* Widget = CreateWidget<UUserWidget>(PC, WidgetClass);
                 FinisherPrompt->SetWidget(Widget);
                 SetObject(EnemyHealth, TEXT("FinishWidget"), Widget);
             }
         }
-        FinisherPrompt->SetHiddenInGame(!CanBeFinished());
+        FinisherPrompt->SetVisibility(Show);
+        FinisherPrompt->SetHiddenInGame(!Show);
+        if(Show && WasHidden)
+            if(auto* Widget=FinisherPrompt->GetUserWidgetObject())
+            {
+                Widget->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+                if(auto* Popup=Cast<UWidgetAnimation>(Object(Widget,TEXT("PopUp"))))
+                    Widget->PlayAnimation(Popup,0,1,EUMGSequencePlayMode::Forward,1.5f,false);
+            }
     }
 }
 void AProgressEnemyCharacter::BeginFinisher(ACharacter* Player)
@@ -571,12 +583,23 @@ void AProgressEnemyCharacter::BeginFinisher(ACharacter* Player)
     SetBool(EnemyHealth, TEXT("FinisherActive"), true);
     SetBool(EnemyHealth, TEXT("CanFinish"), false);
     FinisherPrompt->SetHiddenInGame(true);
+    GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    CustomTimeDilation=1.f;
     Player->SetActorRotation(FRotator(0, (GetActorLocation() - Player->GetActorLocation()).Rotation().Yaw, 0));
     SetActorRotation(FRotator(0, (Player->GetActorLocation() - GetActorLocation()).Rotation().Yaw, 0));
     float Duration = 2.5f;
     if (PlayerFinisherMontage) Duration = FMath::Max(.1f, Player->PlayAnimMontage(PlayerFinisherMontage));
-    if (EnemyFinisherMontage) PlayAnimMontage(EnemyFinisherMontage);
+    if (EnemyFinisherMontage) PlayAnimMontage(EnemyFinisherMontage,EnemyFinisherMontage->GetPlayLength()/Duration);
+    AlignFinisher();
+    UProgressEnemyAnimationLibrary::StartFinisherAlignment(this,Player);
     GetWorldTimerManager().SetTimer(FinishTimer, this, &AProgressEnemyCharacter::FinishFinisher, Duration, false);
+}
+void AProgressEnemyCharacter::AlignFinisher()
+{
+    if(!FinishingPlayer.IsValid())return;
+    auto* PlayerMesh=FinishingPlayer->GetMesh();
+    if(PlayerMesh->DoesSocketExist(TEXT("FinisherSocket")) && GetMesh()->DoesSocketExist(TEXT("NeckSocket")))
+        SetActorLocation(GetActorLocation()+PlayerMesh->GetSocketLocation(TEXT("FinisherSocket"))-GetMesh()->GetSocketLocation(TEXT("NeckSocket")),false,nullptr,ETeleportType::TeleportPhysics);
 }
 void AProgressEnemyCharacter::ReleasePlayer()
 {

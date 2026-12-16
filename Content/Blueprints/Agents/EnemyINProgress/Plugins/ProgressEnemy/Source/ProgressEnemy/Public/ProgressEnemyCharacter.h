@@ -150,6 +150,7 @@ private:
     void Die();
     void FinishFinisher();
     void ReleasePlayer();
+    void AlignFinisher();
     void PlayBlock();
     void StopBlock();
     void SyncResources();

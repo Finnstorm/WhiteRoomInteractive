@@ -4,6 +4,36 @@
 #include "Animation/AnimMontage.h"
 #include "Animation/AnimInstance.h"
 #include "Components/SkeletalMeshComponent.h"
+UProgressEnemyFinisherAlignment::UProgressEnemyFinisherAlignment()
+{
+    PrimaryComponentTick.bCanEverTick=true;
+    PrimaryComponentTick.TickGroup=TG_PostUpdateWork;
+}
+void UProgressEnemyAnimationLibrary::StartFinisherAlignment(ACharacter* Enemy,ACharacter* Player)
+{
+    if(!IsValid(Enemy)||!IsValid(Player))return;
+    auto* Alignment=Enemy->FindComponentByClass<UProgressEnemyFinisherAlignment>();
+    if(!Alignment)
+    {
+        Alignment=NewObject<UProgressEnemyFinisherAlignment>(Enemy);
+        Enemy->AddInstanceComponent(Alignment);
+        Alignment->RegisterComponent();
+    }
+    Alignment->Player=Player;
+    Alignment->AddTickPrerequisiteComponent(Enemy->GetMesh());
+    Alignment->AddTickPrerequisiteComponent(Player->GetMesh());
+}
+void UProgressEnemyFinisherAlignment::TickComponent(float Delta,ELevelTick TickType,FActorComponentTickFunction* TickFunction)
+{
+    Super::TickComponent(Delta,TickType,TickFunction);
+    auto* Enemy=Cast<ACharacter>(GetOwner());
+    const auto* Native=Cast<AProgressEnemyCharacter>(Enemy);
+    const bool Active=Native?Native->State==EProgressEnemyState::Finishing:ProgressEnemyReflection::Number(Enemy,TEXT("State"))==5;
+    if(!Player.IsValid()||!Active){DestroyComponent();return;}
+    auto* Mesh=Enemy->GetMesh();auto* Grip=Player->GetMesh();
+    if(Mesh->DoesSocketExist(TEXT("NeckSocket"))&&Grip->DoesSocketExist(TEXT("FinisherSocket")))
+        Enemy->SetActorLocation(Enemy->GetActorLocation()+Grip->GetSocketLocation(TEXT("FinisherSocket"))-Mesh->GetSocketLocation(TEXT("NeckSocket")),false,nullptr,ETeleportType::TeleportPhysics);
+}
 bool UProgressEnemyAnimationLibrary::HasMeleeContact(UAnimMontage* Montage)
 {
     if(Montage)for(const auto& Event:Montage->Notifies)if(Cast<UAnimNotify_ProgressEnemyMeleeContact>(Event.Notify))return true;

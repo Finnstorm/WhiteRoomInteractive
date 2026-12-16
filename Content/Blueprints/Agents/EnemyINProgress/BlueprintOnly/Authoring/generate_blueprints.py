@@ -11,6 +11,7 @@ NAV='/Script/NavigationSystem.NavigationSystemV1'; AI='/Script/AIModule.AIBluepr
 WIDGET='/Script/UMG.WidgetComponent'; SM='/Script/Engine.StaticMeshComponent'; PRIM='/Script/Engine.PrimitiveComponent'; SCENE='/Script/Engine.SceneComponent'
 PLAYER='/Game/Blueprints/Agents/Player-Agent/BP_FirstPersonCharacter.BP_FirstPersonCharacter_C'
 HB='/Game/Blueprints/CombatSystem/Health/WBP_Healthbar.WBP_Healthbar_C'
+FINISH='/Game/Blueprints/CombatSystem/Combat/Finisher/WBP_Finish.WBP_Finish_C'
 NURSE='/Game/Blueprints/Agents/Enemy-Agent/Models/Model_Nurse/Ch11_nonPBR.Ch11_nonPBR'
 BASE='/Game/Blueprints/Agents/EnemyINProgress'
 class R(str): pass
@@ -181,7 +182,7 @@ e=asset('BP_Enemy',CH,[
     ob('PlayerFinisher','/Script/Engine.AnimMontage','/Game/Blueprints/CombatSystem/Animations/Superhuman_Choke_Lift_Montage.Superhuman_Choke_Lift_Montage'),
     ob('GuardMontage','/Script/Engine.AnimMontage'),
     ob('ActiveMeleeMontage','/Script/Engine.AnimMontage'),
-    var('ReloadingVisual','bool',False),var('ContactUsesNotify','bool',False),var('DeathFromFinisher','bool',False),
+    var('ReloadingVisual','bool',False),var('ContactUsesNotify','bool',False),var('DeathFromFinisher','bool',False),var('FinishPromptVisible','bool',False),
     ob('TaserMontage','/Script/Engine.AnimMontage'),ob('TaserReloadMontage','/Script/Engine.AnimMontage'),ob('BlockHitMontage','/Script/Engine.AnimMontage'),ob('DeathMontage','/Script/Engine.AnimMontage'),
     var('LightMontages','object','',array=True,**{'class':'/Script/Engine.AnimMontage'}),var('HeavyMontages','object','',array=True,**{'class':'/Script/Engine.AnimMontage'}),
     var('MeleeMontages','object','("/Game/Blueprints/Agents/Enemies/Animations/AI/Cross_Punch_Montage.Cross_Punch_Montage","/Game/Blueprints/Agents/Enemies/Animations/AI/Hook_Punch_Montage.Hook_Punch_Montage","/Game/Blueprints/Agents/Enemies/Animations/AI/Punching_Montage.Punching_Montage")',array=True,**{'class':'/Script/Engine.AnimMontage'})
@@ -385,6 +386,15 @@ bar=g.cast(g.call('GetUserWidgetObject',WIDGET,self=g.get('HealthWidget')),HB)
 g.branch(g.valid(bar),lambda:g.branch(g.valid(g.get('Material',bar,HB)),lambda:g.do('SetFillLevel',HB,self=bar,Level=g.div(g.hp('CurrentHealth'),g.max(1,g.hp('MaximumHealth'))))))
 g.set('CanFinish',g.both(g.gt(g.hp('CurrentHealth'),0),g.le(g.hp('CurrentHealth'),g.mul(g.hp('MaximumHealth'),g.hp('FinisherThreshold'))),g.lt(g.get('State'),5)),g.health(),HEALTH)
 g.do('SetHiddenInGame',SCENE,self=g.get('FinishWidget'),NewHidden=g.ne(g.hp('CanFinish')),bPropagateToChildren=False)
+g.do('SetVisibility',SCENE,self=g.get('FinishWidget'),bNewVisibility=g.hp('CanFinish'),bPropagateToChildren=False)
+def popup():
+    prompt=g.cast(g.call('GetUserWidgetObject',WIDGET,self=g.get('FinishWidget')),FINISH)
+    def show():
+        g.do('SetVisibility','/Script/UMG.Widget',self=prompt,InVisibility='SelfHitTestInvisible')
+        g.do('PlayAnimation','/Script/UMG.UserWidget',self=prompt,InAnimation=g.get('PopUp',prompt,FINISH),StartAtTime=0,NumLoopsToPlay=1,PlayMode='Forward',PlaybackSpeed=1.5,bRestoreState=False)
+    g.branch(g.valid(prompt),show)
+g.branch(g.both(g.hp('CanFinish'),g.ne(g.get('FinishPromptVisible'))),popup)
+g.set('FinishPromptVisible',g.hp('CanFinish'))
 
 g=fun(e,'ReleaseFinishingPlayer')
 def release():
@@ -411,13 +421,31 @@ def finishing():
     def start():
         g.stop(); g.state(5); g.set('PendingImpact',False); g.set('FinishingPlayer',g.inp('PlayerActor')); g.set('PreviousPlayerMode',g.get('MovementMode',g.movement(g.inp('PlayerActor')),MOVE))
         g.do('DisableMovement',MOVE,self=g.movement()); g.do('DisableMovement',MOVE,self=g.movement(g.inp('PlayerActor')))
+        g.do('SetCollisionEnabled',PRIM,self=g.get('CapsuleComponent',owner=CH),NewType='NoCollision'); g.set('CustomTimeDilation',1,owner=ACT)
         p=g.cast(g.inp('PlayerActor'),PLAYER); g.branch(g.valid(p),lambda:g.set('FinisherActive',True,p,PLAYER))
-        g.face(g.inp('PlayerActor')); g.play(g.get('EnemyFinisher')); played=g.do('PlayAnimMontage',CH,self=g.inp('PlayerActor'),AnimMontage=g.get('PlayerFinisher'),InPlayRate=1,StartSectionName='None'); g.set('FinisherTime',g.max(.1,g.ref(played)))
+        g.do('K2_SetActorRotation',ACT,self=g.inp('PlayerActor'),NewRotation=g.call('FindLookAtRotation',M,Start=g.loc(g.inp('PlayerActor')),Target=g.loc()),bTeleportPhysics=False)
+        g.face(g.inp('PlayerActor')); played=g.do('PlayAnimMontage',CH,self=g.inp('PlayerActor'),AnimMontage=g.get('PlayerFinisher'),InPlayRate=1,StartSectionName='None'); g.set('FinisherTime',g.max(.1,g.ref(played)))
+        g.play(g.get('EnemyFinisher'),g.div(g.call('GetPlayLength','/Script/Engine.AnimationAsset',self=g.get('EnemyFinisher')),g.get('FinisherTime')))
+        g.do('AlignFinisher'); g.do('UpdatePresentation')
+        g.do('StartFinisherAlignment','/Script/ProgressEnemy.ProgressEnemyAnimationLibrary',Enemy=g.self(),Player=g.inp('PlayerActor'))
     g.branch(g.ref(line,'Clear'),start)
 g.branch(g.both(g.hp('CanFinish'),g.valid(g.inp('PlayerActor')),g.le(g.dist(g.loc(),g.loc(g.inp('PlayerActor'))),350)),finishing)
 
+g=fun(e,'AlignFinisher')
+player_mesh=g.get('Mesh',g.get('FinishingPlayer'),CH)
+def align():
+    has_player=g.call('DoesSocketExist',SCENE,self=player_mesh,InSocketName='FinisherSocket')
+    has_neck=g.call('DoesSocketExist',SCENE,self=g.mesh(),InSocketName='NeckSocket')
+    def move():
+        grip=g.call('GetSocketLocation',SCENE,self=player_mesh,InSocketName='FinisherSocket')
+        neck=g.call('GetSocketLocation',SCENE,self=g.mesh(),InSocketName='NeckSocket')
+        g.do('K2_SetActorLocation',ACT,NewLocation=g.vadd(g.loc(),g.vsub(grip,neck)),bSweep=False,bTeleport=True)
+    g.branch(g.both(has_player,has_neck),move)
+g.branch(g.valid(g.get('FinishingPlayer')),align)
+
 g=fun(e,'AdvanceFinisher',[arg('Delta')])
 def advance():
+    g.do('AlignFinisher')
     g.set('FinisherTime',g.sub(g.get('FinisherTime'),g.inp('Delta')))
     g.branch(g.le(g.get('FinisherTime'),0),lambda:(g.do('BeginFinisher','/Script/DungeonGuidance.EntertainerCombatEvents',Health=g.health()),g.do('ProcessDamage',HEALTH,self=g.health(),Amount=g.hp('MaximumHealth')),g.do('Die')))
 g.branch(g.eq(g.get('State'),5),advance)
