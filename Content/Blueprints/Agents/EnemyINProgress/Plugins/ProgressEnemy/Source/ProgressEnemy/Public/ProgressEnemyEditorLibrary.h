@@ -16,6 +16,8 @@ public:
     UFUNCTION(BlueprintCallable, Category="Enemy|Editor")
     static FString RunIntegrationChecks();
     UFUNCTION(BlueprintCallable, Category="Enemy|Editor")
+    static FString RunHealthMergeChecks();
+    UFUNCTION(BlueprintCallable, Category="Enemy|Editor")
     static bool CreateTestScene();
     /** Editor authoring only: emits standard Blueprint nodes, never runtime native calls. */
     UFUNCTION(BlueprintCallable, Category="Enemy|Editor")

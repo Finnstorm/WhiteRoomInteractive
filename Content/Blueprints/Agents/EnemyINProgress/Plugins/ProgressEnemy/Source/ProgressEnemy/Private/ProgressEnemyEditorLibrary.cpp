@@ -155,6 +155,7 @@ bool UProgressEnemyEditorLibrary::InstallHealthCompatibility()
     TArray<UEdGraph*> Graphs;
     BP->GetAllGraphs(Graphs);
     int32 Patched = 0;
+    int32 PresentationPatched = 0;
     for (auto* Graph : Graphs)
     {
         TArray<UEdGraphNode*> OriginalNodes = Graph->Nodes;
@@ -163,10 +164,11 @@ bool UProgressEnemyEditorLibrary::InstallHealthCompatibility()
             FName EventName;
             if (auto* Custom = Cast<UK2Node_CustomEvent>(Node)) EventName = Custom->CustomFunctionName;
             else if (auto* Event = Cast<UK2Node_Event>(Node)) EventName = Event->EventReference.GetMemberName();
-            if (!Events.Contains(EventName)) continue;
+            const bool IsPresentation = EventName == TEXT("ReceiveTick") || EventName == TEXT("RefreshEnemyWidgetPresentation");
+            if (!Events.Contains(EventName) && !IsPresentation) continue;
             auto* Exec = Node->FindPin(UEdGraphSchema_K2::PN_Then);
             if (!Exec) return false;
-            if (Exec->LinkedTo.Num() && Exec->LinkedTo[0]->GetOwningNode()->NodeComment == TEXT("ProgressEnemyCompatibility")) { ++Patched; continue; }
+            if (Exec->LinkedTo.Num() && Exec->LinkedTo[0]->GetOwningNode()->NodeComment == TEXT("ProgressEnemyCompatibility")) { if (IsPresentation) ++PresentationPatched; else ++Patched; continue; }
             const TArray<UEdGraphPin*> OriginalLinks = Exec->LinkedTo;
             Exec->BreakAllPinLinks();
             auto* Route = NewObject<UK2Node_CallFunction>(Graph);
@@ -189,10 +191,10 @@ bool UProgressEnemyEditorLibrary::InstallHealthCompatibility()
             for (FName Param : {FName(TEXT("DamageAmount")), FName(TEXT("DeathDelay"))})
                 if (auto* Pin = Node->FindPin(Param)) Ok &= Schema->TryCreateConnection(Pin, Route->FindPinChecked(Param));
             if (!Ok) return false;
-            ++Patched;
+            if (IsPresentation) ++PresentationPatched; else ++Patched;
         }
     }
-    if (Patched != Events.Num()) return false;
+    if (Patched != Events.Num() || PresentationPatched > 2) return false;
     FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(BP);
     FCompilerResultsLog Results;
     FKismetEditorUtilities::CompileBlueprint(BP, EBlueprintCompileOptions::None, &Results);
