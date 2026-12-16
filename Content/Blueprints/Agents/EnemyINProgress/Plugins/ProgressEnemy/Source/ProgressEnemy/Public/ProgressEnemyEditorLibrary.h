@@ -8,6 +8,20 @@ class PROGRESSENEMY_API UProgressEnemyEditorLibrary : public UBlueprintFunctionL
     GENERATED_BODY()
 public:
     UFUNCTION(BlueprintCallable, Category="Enemy|Editor")
+    static FString InstallSkillScalingHooks();
+    UFUNCTION(BlueprintCallable, Category="Enemy|Editor")
+    static FString InstallRunRewards();
+    UFUNCTION(BlueprintCallable, Category="Enemy|Editor")
+    static FString InstallCombatEffects();
+    UFUNCTION(BlueprintCallable, Category="Enemy|Editor")
+    static FString BuildStatusParticles();
+    UFUNCTION(BlueprintCallable, Category="Enemy|Editor")
+    static FString RepairLegacyCompilation();
+    UFUNCTION(BlueprintCallable, Category="Enemy|Editor")
+    static FString BuildEnemyActionAnimations();
+    UFUNCTION(BlueprintCallable, Category="Enemy|Editor")
+    static FString VerifyEnemyActionAnimations();
+    UFUNCTION(BlueprintCallable, Category="Enemy|Editor")
     static FString InspectBlueprint(const FString& Path);
     UFUNCTION(BlueprintCallable, Category="Enemy|Editor")
     static bool InstallHealthCompatibility();

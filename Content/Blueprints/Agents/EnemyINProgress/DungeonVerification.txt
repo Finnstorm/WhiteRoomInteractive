@@ -1,2 +1,2 @@
-MapComplete=1 Spawners=1 Enemies=20 Controllers=20 Moving=8 NavigationBuilding=0
+MapComplete=1 Spawners=1 LegacySpawners=0 Enemies=20 Alive=20 Cap=20 Roles=3 Controllers=20 Moving=14 NavigationBuilding=0 SaveSlot=Codex_EnemyFixSmoke_e8706f3f9e8b446a98d156e36b577c2b
 RESULT PASS

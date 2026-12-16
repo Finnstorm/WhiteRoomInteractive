@@ -141,7 +141,7 @@ h=asset('AC_EnemyHealth_BP','/Script/Engine.ActorComponent',[
 g=fun(h,'Initialize'); g.set('CurrentHealth',g.get('MaximumHealth')); g.set('Dead',False)
 g=fun(h,'UpdateMaximum',[arg('NewMaximum'),arg('Refill','bool')]); g.set('RatioCache',g.div(g.get('CurrentHealth'),g.max(1,g.get('MaximumHealth')))); g.set('MaximumHealth',g.max(1,g.inp('NewMaximum')))
 g.branch(g.ne(g.get('Dead')),lambda:g.branch(g.inp('Refill'),lambda:g.set('CurrentHealth',g.get('MaximumHealth')),lambda:g.set('CurrentHealth',g.mul(g.get('MaximumHealth'),g.get('RatioCache')))))
-g=fun(h,'ProcessDamage',[arg('Amount')]); g.branch(g.both(g.ne(g.get('Dead')),g.gt(g.inp('Amount'),0)),lambda:g.set('CurrentHealth',g.clamp(g.sub(g.get('CurrentHealth'),g.inp('Amount')),0,g.get('MaximumHealth')))); g.set('Dead',g.le(g.get('CurrentHealth'),0)); g.set('CanFinish',g.both(g.ne(g.get('Dead')),g.le(g.get('CurrentHealth'),g.mul(g.get('MaximumHealth'),g.get('FinisherThreshold')))))
+g=fun(h,'ProcessDamage',[arg('Amount')]); g.do('BeforeDamage','/Script/DungeonGuidance.EntertainerCombatEvents',Health=g.self()); g.branch(g.both(g.ne(g.get('Dead')),g.gt(g.inp('Amount'),0)),lambda:g.set('CurrentHealth',g.clamp(g.sub(g.get('CurrentHealth'),g.inp('Amount')),0,g.get('MaximumHealth')))); g.set('Dead',g.le(g.get('CurrentHealth'),0)); g.set('CanFinish',g.both(g.ne(g.get('Dead')),g.le(g.get('CurrentHealth'),g.mul(g.get('MaximumHealth'),g.get('FinisherThreshold'))))); g.do('AfterEnemyDamage','/Script/DungeonGuidance.EntertainerCombatEvents',Health=g.self())
 
 # Point-damage path preserves the existing player's block/health handling.
 c=asset('AC_EnemyCombat_BP','/Script/Engine.ActorComponent',[])
@@ -158,9 +158,9 @@ b=asset('BP_PlayerBridge',ACT,[ob('Player',CH),ob('PlayerController',PC),var('St
 g=eventgraph(b); g.event('ReceiveBeginPlay',ACT); g.set('Player',g.call('GetPlayerCharacter',GS,PlayerIndex=0)); g.set('PlayerController',g.call('GetPlayerController',GS,PlayerIndex=0)); g.do('EnableInput',ACT,PlayerController=g.get('PlayerController'))
 g.event('ReceiveTick',ACT); tick=g.d['nodes'][-1]['id']; g.branch(g.get('StunLocked'),lambda:None)
 # The branch above is connected to the event; append the actual timer path.
-g.set('StunRemaining',g.max(0,g.sub(g.get('StunRemaining'),g.ref(tick,'DeltaSeconds')))); g.branch(g.both(g.get('StunLocked'),g.le(g.get('StunRemaining'),0)),lambda:(g.do('SetIgnoreMoveInput',CTRL,self=g.get('PlayerController'),bNewMoveInput=False),g.set('StunLocked',False)))
+g.set('StunRemaining',g.max(0,g.sub(g.get('StunRemaining'),g.ref(tick,'DeltaSeconds')))); g.do('SyncStunVisual','/Script/DungeonGuidance.CombatEffectLibrary',WorldContextObject=g.self(),Target=g.get('Player'),Remaining=g.get('StunRemaining')); g.branch(g.both(g.get('StunLocked'),g.le(g.get('StunRemaining'),0)),lambda:(g.do('SetIgnoreMoveInput',CTRL,self=g.get('PlayerController'),bNewMoveInput=False),g.set('StunLocked',False)))
 g.event('ReceiveEndPlay',ACT); g.branch(g.get('StunLocked'),lambda:g.do('SetIgnoreMoveInput',CTRL,self=g.get('PlayerController'),bNewMoveInput=False))
-g=fun(b,'ApplyStun',[arg('Seconds')]); g.branch(g.both(g.valid(g.get('PlayerController')),g.gt(g.inp('Seconds'),0)),lambda:(g.branch(g.ne(g.get('StunLocked')),lambda:(g.do('SetIgnoreMoveInput',CTRL,self=g.get('PlayerController'),bNewMoveInput=True),g.set('StunLocked',True))),g.set('StunRemaining',g.max(g.get('StunRemaining'),g.inp('Seconds'))),g.do('StopMovementImmediately','/Script/Engine.MovementComponent',self=g.movement(g.get('Player')))))
+g=fun(b,'ApplyStun',[arg('Seconds')]); g.branch(g.both(g.valid(g.get('PlayerController')),g.gt(g.inp('Seconds'),0)),lambda:(g.branch(g.ne(g.get('StunLocked')),lambda:(g.do('SetIgnoreMoveInput',CTRL,self=g.get('PlayerController'),bNewMoveInput=True),g.set('StunLocked',True))),g.set('StunRemaining',g.max(g.get('StunRemaining'),g.inp('Seconds'))),g.do('SyncStunVisual','/Script/DungeonGuidance.CombatEffectLibrary',WorldContextObject=g.self(),Target=g.get('Player'),Remaining=g.get('StunRemaining')),g.do('StopMovementImmediately','/Script/Engine.MovementComponent',self=g.movement(g.get('Player')))))
 
 e=asset('BP_Enemy',CH,[
     var('State','int',0,category='Runtime - 0 Patrol 1 Chase 2 Search 3 Attack 4 Block 5 Finisher 6 Dead'),
@@ -180,6 +180,10 @@ e=asset('BP_Enemy',CH,[
     ob('EnemyFinisher','/Script/Engine.AnimMontage',BASE+'/Animations/Progress_EnemyFinisherStruggleSuperrMontageGayMan.Progress_EnemyFinisherStruggleSuperrMontageGayMan'),
     ob('PlayerFinisher','/Script/Engine.AnimMontage','/Game/Blueprints/CombatSystem/Animations/Superhuman_Choke_Lift_Montage.Superhuman_Choke_Lift_Montage'),
     ob('GuardMontage','/Script/Engine.AnimMontage'),
+    ob('ActiveMeleeMontage','/Script/Engine.AnimMontage'),
+    var('ReloadingVisual','bool',False),var('DeathFromFinisher','bool',False),
+    ob('TaserMontage','/Script/Engine.AnimMontage'),ob('TaserReloadMontage','/Script/Engine.AnimMontage'),ob('BlockHitMontage','/Script/Engine.AnimMontage'),ob('DeathMontage','/Script/Engine.AnimMontage'),
+    var('LightMontages','object','',array=True,**{'class':'/Script/Engine.AnimMontage'}),var('HeavyMontages','object','',array=True,**{'class':'/Script/Engine.AnimMontage'}),
     var('MeleeMontages','object','("/Game/Blueprints/Agents/Enemies/Animations/AI/Cross_Punch_Montage.Cross_Punch_Montage","/Game/Blueprints/Agents/Enemies/Animations/AI/Hook_Punch_Montage.Hook_Punch_Montage","/Game/Blueprints/Agents/Enemies/Animations/AI/Punching_Montage.Punching_Montage")',array=True,**{'class':'/Script/Engine.AnimMontage'})
 ],mesh=NURSE,animclass=cls('ABP_Enemy'),defaults={'AIControllerClass':AIC,'AutoPossessAI':'PlacedInWorldOrSpawned','bUseControllerRotationYaw':'False','bCanBeDamaged':'True','Tags':'("Enemy","BlueprintOnlyEnemy")','PrimaryActorTick':'(bCanEverTick=True,bStartWithTickEnabled=True,TickInterval=0.05)'},mesh_properties={'RelativeLocation':'(X=0,Y=0,Z=-90)','RelativeRotation':'(Pitch=0,Yaw=260,Roll=0)'},movement={'bOrientRotationToMovement':'True','MaxWalkSpeed':'160','RotationRate':'(Pitch=0,Yaw=400,Roll=0)'},components=[
     dict(name='Health',**{'class':HEALTH}),dict(name='Combat',**{'class':COMBAT}),
@@ -188,7 +192,9 @@ e=asset('BP_Enemy',CH,[
 
 g=fun(e,'AttackEnabled',[arg('Index','int')],[arg('Enabled','bool')],True)
 r=g.either(g.both(g.eq(g.inp('Index'),0),g.get('EnableLight')),g.either(g.both(g.eq(g.inp('Index'),1),g.get('EnableHeavy')),g.both(g.eq(g.inp('Index'),2),g.get('EnableTaser')))); g.feed_result({'Enabled':r})
-g=fun(e,'SetState',[arg('NewState','int')]); g.branch(g.ne(g.eq(g.get('State'),g.inp('NewState'))),lambda:(g.branch(g.eq(g.get('State'),4),lambda:g.do('Montage_Stop',ANIM,self=g.call('GetAnimInstance',SK,self=g.mesh()),InBlendOutTime=.1,Montage=g.get('GuardMontage'))),g.set('State',g.inp('NewState')),g.branch(g.eq(g.inp('NewState'),1),lambda:g.set('DecisionTime',g.get('DecisionInterval'))),g.set('HasGoal',False),g.set('RepathTime',0),g.branch(g.eq(g.inp('NewState'),2),lambda:g.set('SearchTime',0))))
+g=fun(e,'SetState',[arg('NewState','int')]); g.branch(g.ne(g.eq(g.get('State'),g.inp('NewState'))),lambda:(g.branch(g.both(g.eq(g.get('State'),3),g.get('PendingImpact')),lambda:g.do('CancelAttack','/Script/DungeonGuidance.EntertainerCombatEvents',Attacker=g.self())),g.branch(g.eq(g.get('State'),4),lambda:g.do('Montage_Stop',ANIM,self=g.call('GetAnimInstance',SK,self=g.mesh()),InBlendOutTime=.1,Montage=g.get('GuardMontage'))),g.set('State',g.inp('NewState')),g.branch(g.eq(g.inp('NewState'),1),lambda:g.set('DecisionTime',g.get('DecisionInterval'))),g.set('HasGoal',False),g.set('RepathTime',0),g.branch(g.eq(g.inp('NewState'),2),lambda:g.set('SearchTime',0))))
+g.do('Array_RemoveItem',AR,TargetArray=g.get('Tags',owner=ACT),Item='EnemyCombat')
+g.branch(g.both(g.ge(g.inp('NewState'),1),g.le(g.inp('NewState'),4),g.ne(g.eq(g.inp('NewState'),2))),lambda:g.do('Array_AddUnique',AR,TargetArray=g.get('Tags',owner=ACT),NewItem='EnemyCombat'),lambda:g.do('Array_RemoveItem',AR,TargetArray=g.get('Tags',owner=ACT),Item='EnemyTaser'))
 g=fun(e,'SetDifficultyLevels',[arg('Damage','int'),arg('Block','int'),arg('HealthLevelInput','int'),arg('MovementSpeed','int')]); g.set('OldBlockCapacity',g.get('MaximumBlockHits'))
 for v,p in [('DamageLevel','Damage'),('BlockLevel','Block'),('HealthLevel','HealthLevelInput'),('MovementLevel','MovementSpeed')]: g.set(v,g.call('Clamp',M,Value=g.inp(p),Min=0,Max=10000))
 g.do('RefreshIntelligence')
@@ -240,6 +246,7 @@ g.branch(g.le(g.get('RepathTime'),0),move)
 g=fun(e,'TryBlock',outputs=[arg('Started','bool')]); g.set('BlockAccepted',False)
 def block():
     g.stop(); g.state(4); g.set('ActionTime',g.get('BlockDuration')); g.set('BlockAccepted',True)
+    g.do('Array_RemoveItem',AR,TargetArray=g.get('Tags',owner=ACT),Item='EnemyTaser')
     n=g.do('PlaySlotAnimationAsDynamicMontage',ANIM,self=g.call('GetAnimInstance',SK,self=g.mesh()),Asset=g.get('BlockAnimation'),SlotNodeName='DefaultSlot',BlendInTime=.1,BlendOutTime=.1,InPlayRate=1,LoopCount=100,BlendOutTriggerTime=-1,InTimeToStartMontageAt=0); g.set('GuardMontage',g.ref(n))
 g.branch(g.both(g.eq(g.get('State'),1),g.get('EnableBlock'),g.gt(g.get('BlockHits'),0),g.le(g.get('BlockRecharge'),0)),block); g.end(Started=g.get('BlockAccepted'))
 
@@ -252,11 +259,17 @@ def attackvalid():
     ranged=g.both(g.eq(g.inp('Index'),2),g.le(d,g.get('TaserRange')),g.ge(d,g.get('MinimumTaserDistance')),g.gt(g.get('TaserShots'),0),g.le(g.get('TaserRecharge'),0))
     def start():
         g.stop(); g.face(g.get('Target')); g.set('AttackIndex',g.inp('Index')); g.set('AnimationRate',g.get('LightRate')); g.branch(g.eq(g.inp('Index'),1),lambda:g.set('AnimationRate',g.get('HeavyRate')))
+        g.set('ReloadingVisual',False)
         g.branch(g.eq(g.inp('Index'),2),lambda:(g.set('ImpactTime',g.get('TaserWindup')),g.set('ActionTime',g.add(g.get('TaserWindup'),g.get('TaserShotInterval')))),lambda:(g.set('ImpactTime',g.div(g.get('MeleeWindup'),g.max(.01,g.get('AnimationRate')))),g.set('ActionTime',g.div(g.add(g.get('MeleeWindup'),g.get('MeleeRecovery')),g.max(.01,g.get('AnimationRate'))))))
-        g.set('PendingImpact',True); g.set('AttackAccepted',True); g.state(3)
-        def punch():
-            pick=g.call('Array_Get',AR,TargetArray=g.get('MeleeMontages'),Index=g.call('RandomIntegerInRange',M,Min=0,Max=2),out='Item'); g.play(pick,g.get('AnimationRate'))
-        g.branch(g.lt(g.inp('Index'),2),punch)
+        g.set('PendingImpact',True); g.set('AttackAccepted',True); g.state(3); g.do('AttackStarted','/Script/DungeonGuidance.EntertainerCombatEvents',Attacker=g.self())
+        g.do('Array_RemoveItem',AR,TargetArray=g.get('Tags',owner=ACT),Item='EnemyTaser')
+        def melee(array):
+            pick=g.call('Array_Get',AR,TargetArray=g.get(array),Index=g.call('RandomIntegerInRange',M,Min=0,Max=1),out='Item'); g.set('ActiveMeleeMontage',pick); g.play(g.get('ActiveMeleeMontage'),g.get('AnimationRate'))
+            length=g.call('GetPlayLength','/Script/Engine.AnimSequenceBase',self=g.get('ActiveMeleeMontage'))
+            g.set('ActionTime',g.max(g.get('ActionTime'),g.add(g.div(length,g.max(.01,g.get('AnimationRate'))),.1)))
+        def taser():
+            g.do('Array_AddUnique',AR,TargetArray=g.get('Tags',owner=ACT),NewItem='EnemyTaser'); g.play(g.get('TaserMontage'))
+        g.branch(g.lt(g.inp('Index'),2),lambda:g.branch(g.eq(g.inp('Index'),0),lambda:melee('LightMontages'),lambda:melee('HeavyMontages')),taser)
     g.branch(g.both(g.ref(t,'Clear'),g.either(melee,ranged)),start)
 g.branch(g.both(g.eq(g.get('State'),1),g.valid(g.get('Target')),g.call('AttackEnabled',Index=g.inp('Index'),out='Enabled')),attackvalid); g.end(Started=g.get('AttackAccepted'))
 
@@ -269,7 +282,7 @@ for timer in ['DecisionTime','RepathTime','BeamTime']:
     g.set(timer,g.max(0,g.sub(g.get(timer),g.inp('Delta'))))
 g.branch(g.le(g.get('BeamTime'),0),lambda:g.do('SetHiddenInGame',SCENE,self=g.get('TaserBeam'),NewHidden=True,bPropagateToChildren=False))
 
-g=fun(e,'ResolveAttack'); g.set('PendingImpact',False)
+g=fun(e,'ResolveAttack'); g.do('QueueAttackResolved','/Script/DungeonGuidance.EntertainerCombatEvents',Attacker=g.self()); g.set('PendingImpact',False)
 def resolve():
     taser=g.eq(g.get('AttackIndex'),2)
     g.branch(taser,lambda:(g.set('TaserShots',g.binary('Subtract_IntInt',g.get('TaserShots'),1)),g.branch(g.le(g.get('TaserShots'),0),lambda:g.set('TaserRecharge',g.get('TaserCooldown')))))
@@ -282,7 +295,7 @@ def resolve():
         g.do('K2_SetWorldLocation',SCENE,self=g.get('TaserBeam'),NewLocation=g.vmul(g.vadd(g.get('BeamStart'),g.get('BeamEnd')),.5),bSweep=False,bTeleport=True)
         g.do('K2_SetWorldRotation',SCENE,self=g.get('TaserBeam'),NewRotation=g.call('MakeRotFromZ',M,Z=direction),bSweep=False,bTeleport=True)
         scale=g.call('MakeVector',M,X=.025,Y=.025,Z=g.div(g.call('VSize',M,A=direction),100)); g.do('SetWorldScale3D',SCENE,self=g.get('TaserBeam'),NewScale=scale)
-        g.do('SetHiddenInGame',SCENE,self=g.get('TaserBeam'),NewHidden=False,bPropagateToChildren=False); g.set('BeamTime',.15)
+        g.do('SetHiddenInGame',SCENE,self=g.get('TaserBeam'),NewHidden=False,bPropagateToChildren=False); g.set('BeamTime',.15); g.do('TaserFeedback','/Script/DungeonGuidance.CombatEffectLibrary',WorldContextObject=g.self(),Location=g.get('BeamEnd'))
     g.branch(taser,beam)
     distance=g.dist(g.loc(),g.loc(g.get('Target'))); front=g.ge(g.binary('Dot_VectorVector',g.call('GetActorForwardVector',ACT),g.norm(g.vsub(g.loc(g.get('Target')),g.loc()))),.25)
     inrange=g.either(g.both(taser,g.le(distance,g.get('TaserRange'))),g.both(g.ne(taser),g.le(distance,g.get('MeleeRange')),front))
@@ -349,7 +362,11 @@ def brain():
     def attacking():
         g.set('ActionTime',g.sub(g.get('ActionTime'),g.inp('Delta'))); g.set('ImpactTime',g.sub(g.get('ImpactTime'),g.inp('Delta')))
         g.branch(g.both(g.get('PendingImpact'),g.le(g.get('ImpactTime'),0)),lambda:g.do('ResolveAttack'))
-        g.branch(g.le(g.get('ActionTime'),0),lambda:g.state(1))
+        def recover():
+            def reload():
+                g.set('ReloadingVisual',True); g.play(g.get('TaserReloadMontage')); g.set('ActionTime',g.call('GetPlayLength','/Script/Engine.AnimSequenceBase',self=g.get('TaserReloadMontage')))
+            g.branch(g.both(g.eq(g.get('AttackIndex'),2),g.le(g.get('TaserShots'),0),g.ne(g.get('ReloadingVisual'))),reload,lambda:(g.set('ReloadingVisual',False),g.state(1)))
+        g.branch(g.le(g.get('ActionTime'),0),recover)
     def blocking():
         g.stop(); g.branch(g.valid(g.get('Target')),lambda:g.face(g.get('Target'))); g.set('ActionTime',g.sub(g.get('ActionTime'),g.inp('Delta')))
         end=g.either(g.ne(g.get('EnableBlock')),g.either(g.le(g.get('BlockHits'),0),g.le(g.get('ActionTime'),0)))
@@ -376,12 +393,16 @@ g.branch(g.valid(g.get('FinishingPlayer')),release)
 
 g=fun(e,'Die');
 def die():
-    g.do('ReleaseFinishingPlayer'); g.stop(); g.state(6); g.set('PendingImpact',False); g.set('bCanBeDamaged',False,owner=ACT); g.do('DisableMovement',MOVE,self=g.movement()); g.do('StopAnimMontage',CH)
-    capsule=g.get('CapsuleComponent',owner=CH); g.do('SetCollisionEnabled',PRIM,self=capsule,NewType='NoCollision'); g.do('SetCollisionProfileName',PRIM,self=g.mesh(),InCollisionProfileName='Ragdoll',bUpdateOverlaps=True); g.do('SetSimulatePhysics',PRIM,self=g.mesh(),bSimulate=True)
+    g.set('DeathFromFinisher',g.eq(g.get('State'),5))
+    g.do('ReleaseFinishingPlayer'); g.stop(); g.state(6); g.do('RewardEnemyDeath','/Script/DungeonGuidance.RunRewardLibrary',WorldContextObject=g.self()); g.set('PendingImpact',False); g.set('bCanBeDamaged',False,owner=ACT); g.do('DisableMovement',MOVE,self=g.movement()); g.do('StopAnimMontage',CH)
+    capsule=g.get('CapsuleComponent',owner=CH); g.do('SetCollisionEnabled',PRIM,self=capsule,NewType='NoCollision')
+    g.branch(g.get('DeathFromFinisher'),lambda:g.do('BeginRagdoll'),lambda:(g.play(g.get('DeathMontage')),g.do('K2_SetTimer',K,Object=g.self(),FunctionName='BeginRagdoll',Time=.65,bLooping=False)))
     for widgetname in ['HealthWidget','FinishWidget','TaserBeam']: g.do('SetHiddenInGame',SCENE,self=g.get(widgetname),NewHidden=True,bPropagateToChildren=False)
     sanity=g.do('GetActorOfClass',GS,ActorClass='/Game/ShaderMats/Sanity.Sanity_C'); so=g.cast(g.ref(sanity),'/Game/ShaderMats/Sanity.Sanity_C')
     g.branch(g.valid(so),lambda:g.do('SanityActivation','/Game/ShaderMats/Sanity.Sanity_C',self=so)); g.do('SetLifeSpan',ACT,InLifespan=8)
 g.branch(g.ne(g.eq(g.get('State'),6)),die)
+
+g=fun(e,'BeginRagdoll'); g.do('SetCollisionProfileName',PRIM,self=g.mesh(),InCollisionProfileName='Ragdoll',bUpdateOverlaps=True); g.do('SetSimulatePhysics',PRIM,self=g.mesh(),bSimulate=True)
 
 g=fun(e,'BeginFinisher',[arg('PlayerActor','object',**{'class':CH})])
 def finishing():
@@ -397,7 +418,7 @@ g.branch(g.both(g.hp('CanFinish'),g.valid(g.inp('PlayerActor')),g.le(g.dist(g.lo
 g=fun(e,'AdvanceFinisher',[arg('Delta')])
 def advance():
     g.set('FinisherTime',g.sub(g.get('FinisherTime'),g.inp('Delta')))
-    g.branch(g.le(g.get('FinisherTime'),0),lambda:(g.do('ProcessDamage',HEALTH,self=g.health(),Amount=g.hp('MaximumHealth')),g.do('Die')))
+    g.branch(g.le(g.get('FinisherTime'),0),lambda:(g.do('BeginFinisher','/Script/DungeonGuidance.EntertainerCombatEvents',Health=g.health()),g.do('ProcessDamage',HEALTH,self=g.health(),Amount=g.hp('MaximumHealth')),g.do('Die')))
 g.branch(g.eq(g.get('State'),5),advance)
 
 g=fun(e,'ReceiveCombatDamage',[arg('Amount'),arg('Source','object',**{'class':ACT})])
@@ -409,10 +430,10 @@ def damage():
             g.set('HitWasBlocked',True); g.set('IncomingDamage',g.mul(g.inp('Amount'),.25)); g.set('BlockHits',g.binary('Subtract_IntInt',g.get('BlockHits'),1)); g.branch(g.le(g.get('BlockHits'),0),lambda:(g.set('BlockRecharge',g.get('BlockCooldown')),g.state(1)))
         g.branch(g.ge(dot,g.call('DegCos',M,A=g.get('BlockHalfAngle'))),absorb)
     g.branch(g.both(g.eq(g.get('State'),4),g.get('EnableBlock'),g.gt(g.get('BlockHits'),0),g.valid(g.inp('Source'))),guard)
-    g.do('ProcessDamage',HEALTH,self=g.health(),Amount=g.get('IncomingDamage'))
+    g.do('ProcessDamage',HEALTH,self=g.health(),Amount=g.get('IncomingDamage')); g.do('DamageFeedback','/Script/DungeonGuidance.CombatEffectLibrary',WorldContextObject=g.self(),Amount=g.get('IncomingDamage'),Blocked=g.get('HitWasBlocked'))
     def react():
         g.set('PendingImpact',False); g.branch(g.eq(g.get('State'),3),lambda:g.state(1)); g.play(g.get('HitReaction')); g.set('DecisionTime',g.mul(g.get('DecisionInterval'),4/3.5))
-    g.branch(g.hp('Dead'),lambda:g.do('Die'),lambda:g.branch(g.ne(g.get('HitWasBlocked')),react)); g.do('UpdatePresentation')
+    g.branch(g.hp('Dead'),lambda:g.do('Die'),lambda:g.branch(g.ne(g.get('HitWasBlocked')),react,lambda:g.play(g.get('BlockHitMontage')))); g.do('UpdatePresentation')
 g.branch(g.both(g.lt(g.get('State'),5),g.gt(g.inp('Amount'),0)),damage)
 
 g=eventgraph(e); g.event('ReceiveBeginPlay',ACT)
@@ -477,11 +498,7 @@ def readycheck():
 g.branch(g.ne(g.get('Ready')),readycheck)
 def population():
     g.set('AliveCount',0); g.set('SpawnsThisTick',0)
-    def countalive(enemy,index):
-        def valid():
-            health=g.get('Health',enemy,CHAR); g.branch(g.ne(g.get('Dead',health,HEALTH)),lambda:g.set('AliveCount',g.ie(g.get('AliveCount'),1)))
-        g.branch(g.valid(enemy),valid)
-    g.foreach(g.get('SpawnedEnemies'),countalive)
+    g.set('AliveCount',g.call('CountLivingEnemies','/Script/DungeonGuidance.EnemySkillScalingLibrary',WorldContextObject=g.self()))
     def dungeon():
         rooms=g.do('GetAllActorsOfClass',GS,ActorClass='/Game/Blueprints/ProceduralMap/Rooms/Master_Room.Master_Room_C')
         def room(r,index):

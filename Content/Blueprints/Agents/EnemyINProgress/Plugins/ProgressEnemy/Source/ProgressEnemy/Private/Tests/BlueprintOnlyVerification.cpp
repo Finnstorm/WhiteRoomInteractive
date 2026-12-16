@@ -111,6 +111,7 @@ FString UProgressEnemyEditorLibrary::VerifyBlueprintOnly()
     Check(Attack(2),TEXT("First taser attack starts")); Tick(.5); Tick(1.1);
     Check(Number(Enemy,TEXT("TaserShots"))==1 && Number(Enemy,TEXT("TaserRecharge"))==0,TEXT("First taser shot does not start magazine cooldown"));
     Check(Attack(2),TEXT("Second taser attack starts")); Tick(.5); Tick(1.1);
+    Check(Bool(Enemy,TEXT("ReloadingVisual")) && Number(Enemy,TEXT("State"))==3,TEXT("Blueprint empty taser plays stationary reload after second shot"));
     Check(Number(Enemy,TEXT("TaserShots"))==0 && !Attack(2),TEXT("Two shots exhaust taser magazine"));
     Tick(6.1); Check(Number(Enemy,TEXT("TaserShots"))==2,TEXT("Taser refills both shots"));
     SetBool(Enemy,TEXT("EnableBlock"),false); State(0); SetNumber(Enemy,TEXT("SightRadius"),1); SetNumber(Enemy,TEXT("ProximitySeconds"),2);

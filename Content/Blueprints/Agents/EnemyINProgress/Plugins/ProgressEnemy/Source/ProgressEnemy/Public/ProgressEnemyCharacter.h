@@ -19,6 +19,11 @@ class PROGRESSENEMY_API AProgressEnemyCharacter : public ACharacter
 {
     GENERATED_BODY()
 public:
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Enemy|Presentation") TArray<TObjectPtr<UAnimMontage>> LightMeleeMontages;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Enemy|Presentation") TArray<TObjectPtr<UAnimMontage>> HeavyMeleeMontages;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Enemy|Presentation") TObjectPtr<UAnimMontage> TaserReloadMontage;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Enemy|Presentation") TObjectPtr<UAnimMontage> BlockHitMontage;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Enemy|Presentation") TObjectPtr<UAnimMontage> DeathMontage;
     AProgressEnemyCharacter();
     virtual void PostInitializeComponents() override;
     virtual void BeginPlay() override;
@@ -121,10 +126,13 @@ private:
     float BeamTime = 0;
     bool bHasMoveGoal = false, bImpactPending = false, bHealthInitialized = false, bVisible = false;
     EProgressEnemyAttack ActiveAttack = EProgressEnemyAttack::Light;
+    bool bReloadVisual = false;
     TWeakObjectPtr<ACharacter> FinishingPlayer;
     TEnumAsByte<EMovementMode> PlayerPreviousMovement;
     uint8 PlayerPreviousCustomMovement = 0;
     FTimerHandle FinishTimer;
+    FTimerHandle RagdollTimer;
+    void BeginRagdoll();
     void SetState(EProgressEnemyState NewState);
     bool IsAttackEnabled(EProgressEnemyAttack Attack) const;
     bool HasClearPathTo(const AActor* Actor) const;
@@ -136,7 +144,7 @@ private:
     void StopMoving();
     void ResolveAttack();
     void UpdateHealthPresentation();
-    void ApplyHealthDamage(float Amount);
+    void ApplyHealthDamage(float Amount,bool bBlocked=false);
     void Die();
     void FinishFinisher();
     void ReleasePlayer();

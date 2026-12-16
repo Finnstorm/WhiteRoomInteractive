@@ -20,9 +20,9 @@ The new character, components, spawner, animation Blueprint and input bridge hav
 | BP_EnemySpawner | Standalone arena and procedural-room spawning |
 | BP_TestObserver | Optional Blueprint smoke-test observer; inactive during normal Play |
 
-The enemy uses the same existing punch animations and retargeted nurse hit-reaction/finisher animations as the working version. The block animation is still the named idle placeholder. The blue taser beam is a simple visual placeholder.
+The enemy uses the same existing punch animations and retargeted nurse hit-reaction/finisher animations as the working version. The action animation pass now supplies matching nurse, male nurse and guard sets, including block, taser fire/reload and animated death. See [Action animations](../../../../../Tools/EnemyAnimations/README.md). The blue taser beam remains the existing effect.
 
-The animation setup now matches `BP_Enemy_punch`: mesh transform, capsule dimensions, cached locomotion pose, state machine, falling/landing transitions and montage slot. Idle, walk, run, falling, light punch and heavy punch were evaluated against the reference; their bone positions match. Melee attacks cache their selected montage and wait for its full playback duration at the configured speed before another attack can start. The generic Blueprint owner update avoids casts to the old enemy classes. The shared blend-space asset is used as-is.
+The animation setup now matches `BP_Enemy_punch`: mesh transform, capsule dimensions, cached locomotion pose, state machine, falling/landing transitions and montage slot. Idle, walk, run, falling, light punch and heavy punch were evaluated against the reference; their bone positions match. Melee attacks cache their selected montage and wait for its full playback duration at the configured speed before another attack can start. The generic Blueprint owner update avoids casts to the old enemy classes. The active animation Blueprints now use per-rig speed/stance blendspaces under ActionAnimations; the old shared blendspace remains available as a reference.
 
 ## Tuning
 
@@ -53,3 +53,7 @@ The original project's missing-sword errors in the old enemy base remain separat
 ## Intelligence
 
 The four difficulty levels now also determine decision speed, path update frequency, pursuit prediction and situational combat choices, using standard Blueprint nodes. See [Intelligence.md](../Intelligence.md) for the shared formula, defaults and tuning.
+
+## Automatic skill-tree scaling
+
+Purchased skill-node effects now feed damage, block, health and movement levels automatically, including ability-tree effects, refunds and loaded saves. Existing and future enemies share the same progression. See [Skill-tree scaling](../../../../../Tools/EnemyProgression/README.md) for the mapping and settings. Disable Enemy Skill Scaling in Project Settings when testing manual difficulty inputs.

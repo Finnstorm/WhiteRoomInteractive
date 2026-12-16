@@ -67,3 +67,7 @@ Implementation references: Epic's [navigation system documentation](https://dev.
 ## Intelligence
 
 The four difficulty levels now also determine decision speed, path update frequency, pursuit prediction and situational combat choices. See [Intelligence.md](Intelligence.md) for the shared formula, defaults and tuning.
+
+## Automatic skill-tree scaling
+
+Purchased skill-node effects now feed damage, block, health and movement levels automatically, including ability-tree effects, refunds and loaded saves. Existing and future enemies share the same progression. See [Skill-tree scaling](../../../../Tools/EnemyProgression/README.md) for the mapping and settings. Disable Enemy Skill Scaling in Project Settings when testing manual difficulty inputs.

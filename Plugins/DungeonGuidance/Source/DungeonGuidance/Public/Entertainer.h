@@ -201,6 +201,11 @@ class DUNGEONGUIDANCE_API UEntertainerCombatEvents : public UBlueprintFunctionLi
     UFUNCTION(BlueprintCallable, Category = "Entertainer Combat") static void BeginFinisher(UActorComponent *Health);
     UFUNCTION(BlueprintCallable, Category = "Entertainer Combat") static void AttackStarted(AActor *Attacker);
     UFUNCTION(BlueprintCallable, Category = "Entertainer Combat") static void AttackResolved(AActor *Attacker);
+    UFUNCTION(BlueprintCallable, Category = "Entertainer Combat") static void AfterEnemyDamage(UActorComponent *Health);
+    UFUNCTION(BlueprintCallable, Category = "Entertainer Combat") static void QueueAttackResolved(AActor *Attacker);
+    UFUNCTION(BlueprintCallable, Category = "Entertainer Combat") static void CancelAttack(AActor *Attacker);
+    static void ProcessDamageResult(UActorComponent *Health, bool EmitFeedback);
+    UFUNCTION(BlueprintCallable, Category = "Entertainer Combat") static bool ApplyCaptureDamage(AActor* Target, AActor* Source);
     static void SetDamageSource(AActor *Enemy, AActor *Source, FName Category, bool Suppress = false);
 };
 UCLASS()
