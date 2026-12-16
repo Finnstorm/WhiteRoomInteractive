@@ -6,6 +6,14 @@
 class AProgressEnemyCharacter;
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FProgressEnemySpawned, AProgressEnemyCharacter*, Enemy);
 
+USTRUCT(BlueprintType)
+struct PROGRESSENEMY_API FProgressEnemySpawnChoice
+{
+    GENERATED_BODY()
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) TSubclassOf<AProgressEnemyCharacter> EnemyClass;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, meta=(ClampMin="0")) float Weight = 1;
+};
+
 UCLASS(Blueprintable)
 class PROGRESSENEMY_API AProgressEnemySpawner : public AActor
 {
@@ -16,6 +24,10 @@ public:
     virtual void Tick(float Delta) override;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Spawner") TSubclassOf<AProgressEnemyCharacter> EnemyClass;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Spawner") FProgressEnemyDifficulty Difficulty;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Spawner") bool bUseSpawnMix = false;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Spawner") TArray<FProgressEnemySpawnChoice> SpawnMix;
+    UFUNCTION(BlueprintCallable, Category="Spawner") TSubclassOf<AProgressEnemyCharacter> SelectEnemyClass();
+    UFUNCTION(BlueprintPure, Category="Spawner") int32 CountLivingEnemies() const;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Spawner") bool bAutoSpawn = true;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Spawner") bool bWaitForProceduralMap = true;
     /** Standalone arena mode: use this actor as the spawn center without procedural rooms. */
@@ -40,9 +52,10 @@ public:
     UFUNCTION(BlueprintCallable, Category="Spawner") void ResetSpawner(bool bDestroySpawnedEnemies = true);
 private:
     FRandomStream Random;
+    int32 ActiveSeed = 12345;
     TMap<TWeakObjectPtr<AActor>, int32> RoomQuota;
     TMap<TWeakObjectPtr<AActor>, int32> RoomSpawnCount;
     TArray<TWeakObjectPtr<AProgressEnemyCharacter>> Spawned;
     bool IsReady();
-    bool FindSpawnLocation(AActor* Room, FVector& Location);
+    bool FindSpawnLocation(AActor* Room, FVector& Location, TSubclassOf<AProgressEnemyCharacter> SpawnClass);
 };

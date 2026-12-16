@@ -16,7 +16,7 @@ enum class ERunDifficulty : uint8
     Hard,
     SmartDifficulty UMETA(DisplayName = "Smart Difficulty")
 };
-// Run options persist across level travel. Difficulty is stored only; gameplay can consume it later.
+// Run options persist across level travel and drive enemy population and combat tuning.
 UCLASS()
 class DUNGEONGUIDANCE_API URunOptionsSubsystem : public UGameInstanceSubsystem
 {

@@ -46,7 +46,7 @@ void FocusMenu(UUserWidget *Widget)
 }
 void ResetProgress(UObject *Context)
 {
-    CallNoArgs(Game(Context), TEXT("ResetAbilityTreeForTesting"));
+    CallNoArgs(Game(Context), TEXT("SaveGame"));
 }
 } // namespace
 void URunOptionsSubsystem::PrepareRun(int32 Seed, ERunDifficulty Difficulty)
@@ -269,4 +269,3 @@ void URunSetupWidget::Back()
         FocusMenu(PreviousMenu);
     }
 }
-

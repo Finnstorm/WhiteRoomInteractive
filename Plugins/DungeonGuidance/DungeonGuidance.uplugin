@@ -7,7 +7,7 @@
   "Category": "Gameplay",
   "EnabledByDefault": true,
   "CanContainContent": false,
-  "Plugins": [{"Name":"EnhancedInput","Enabled":true},{"Name":"ProceduralMeshComponent","Enabled":true},{"Name":"GeometryProcessing","Enabled":true}],
+  "Plugins": [{"Name":"Niagara","Enabled":true},{"Name":"EnhancedInput","Enabled":true},{"Name":"ProceduralMeshComponent","Enabled":true},{"Name":"GeometryProcessing","Enabled":true}],
   "Modules": [{ "Name": "DungeonGuidance", "Type": "Runtime", "LoadingPhase": "Default" }]
 }
 

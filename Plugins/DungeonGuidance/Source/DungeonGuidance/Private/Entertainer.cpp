@@ -1,4 +1,5 @@
 #include "Entertainer.h"
+#include "CombatEffects.h"
 #include "BountyHunter.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
@@ -14,6 +15,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "LatentActions.h"
 #include "Misc/ScopeExit.h"
+#include "TimerManager.h"
 #include "UObject/UnrealType.h"
 #include "UObject/StructOnScope.h"
 namespace EntertainerImpl
@@ -345,20 +347,8 @@ bool UEntertainerComponent::CompleteCapture(UEntertainerCaptureBridge *Bridge, A
     }
     else if (!PrimaryCommitted)
         return false;
-    UEntertainerCombatEvents::SetDamageSource(Target, GetOwner(), TEXT("Ability"), true);
-    // Run the established health/death bookkeeping once; the capture graph then removes the actor.
-    auto *H = Health(Target);
-    if (auto *F = H ? H->FindFunction(TEXT("ProcessDamage")) : nullptr)
-    {
-        FStructOnScope Args(F);
-        if (auto *P = FindFProperty<FNumericProperty>(F, TEXT("DamageAmount")))
-            P->SetFloatingPointPropertyValue(P->ContainerPtrToValuePtr<void>(Args.GetStructMemory()),
-                                             Number(H, TEXT("CurrentHealth")));
-        if (auto *P = FindFProperty<FNumericProperty>(F, TEXT("DeathDelay")))
-            P->SetFloatingPointPropertyValue(P->ContainerPtrToValuePtr<void>(Args.GetStructMemory()), 2);
-        H->ProcessEvent(F, Args.GetStructMemory());
-    }
-    return true;
+    UCombatEffectLibrary::PlayImpact(this,3,Target->GetActorLocation()+FVector(0,0,45),Target->GetActorRotation());
+    return UEntertainerCombatEvents::ApplyCaptureDamage(Target, GetOwner());
 }
 void UEntertainerComponent::Frighten(FVector Center)
 {
@@ -592,6 +582,27 @@ void UEntertainerCaptureBridge::EndPlay(EEndPlayReason::Type Reason)
     Abort();
     Super::EndPlay(Reason);
 }
+bool UEntertainerCombatEvents::ApplyCaptureDamage(AActor* Target, AActor* Source)
+{
+    if (!Health(Target) || Number(Health(Target), TEXT("CurrentHealth")) <= 0) return false;
+    SetDamageSource(Target, Source, TEXT("Ability"), true);
+    // Run the established health/death bookkeeping once; the capture graph then removes the actor.
+    auto *H = Health(Target);
+    if (auto *F = H ? H->FindFunction(TEXT("ProcessDamage")) : nullptr)
+    {
+        FStructOnScope Args(F);
+        for (const TCHAR* Name : {TEXT("DamageAmount"), TEXT("Amount")})
+        if (auto *P = FindFProperty<FNumericProperty>(F, Name))
+            P->SetFloatingPointPropertyValue(P->ContainerPtrToValuePtr<void>(Args.GetStructMemory()),
+                                             Number(H, TEXT("CurrentHealth")));
+        if (auto *P = FindFProperty<FNumericProperty>(F, TEXT("DeathDelay")))
+            P->SetFloatingPointPropertyValue(P->ContainerPtrToValuePtr<void>(Args.GetStructMemory()), 2);
+        H->ProcessEvent(F, Args.GetStructMemory());
+        if (IsValid(Target) && Number(H, TEXT("CurrentHealth")) <= 0)
+            if (auto* Death = Target->FindFunction(TEXT("Die"))) Target->ProcessEvent(Death, nullptr);
+    }
+    return !IsValid(Target) || Number(H, TEXT("CurrentHealth")) <= 0;
+}
 void UEntertainerCombatEvents::SetDamageSource(AActor *Enemy, AActor *Source, FName Category, bool Suppress)
 {
     if (auto *T = Tracker(Enemy))
@@ -607,7 +618,9 @@ void UEntertainerCombatEvents::BeforeDamage(UActorComponent *H)
         if (auto *T = Tracker(H->GetOwner()))
             T->PreviousHP = Number(H, TEXT("CurrentHealth"));
 }
-void UEntertainerCombatEvents::AfterDamage(UActorComponent *H)
+void UEntertainerCombatEvents::AfterDamage(UActorComponent *H) { ProcessDamageResult(H, true); }
+void UEntertainerCombatEvents::AfterEnemyDamage(UActorComponent *H) { ProcessDamageResult(H, false); }
+void UEntertainerCombatEvents::ProcessDamageResult(UActorComponent *H, bool EmitFeedback)
 {
     if (!H)
         return;
@@ -617,6 +630,7 @@ void UEntertainerCombatEvents::AfterDamage(UActorComponent *H)
     T->PreviousHP = Now;
     if (Now >= Before || Before <= 0)
         return;
+    if (EmitFeedback) UCombatEffectLibrary::DamageFeedback(H,Before-Now,false);
     if (auto *Hero = H->GetOwner()->FindComponentByClass<UEntertainerComponent>())
     {
         Hero->TookDamage();
@@ -640,9 +654,12 @@ void UEntertainerCombatEvents::AfterDamage(UActorComponent *H)
     T->DamageSource.Reset();
     T->Category = TEXT("Melee");
     T->Finisher = false;
+    T->Suppress = false;
 }
 void UEntertainerCombatEvents::SuccessfulBlock(UActorComponent *Combat, float Incoming, float Applied)
 {
+    if (Combat && Incoming > 0 && Applied + KINDA_SMALL_NUMBER < Incoming)
+        UCombatEffectLibrary::DamageFeedback(Combat,Incoming,true);
     if (Combat && Incoming > 0 && Applied + KINDA_SMALL_NUMBER < Incoming)
         if (auto *C = Combat->GetOwner()->FindComponentByClass<UEntertainerComponent>())
             if (C->Settings)
@@ -660,6 +677,10 @@ void UEntertainerCombatEvents::AttackStarted(AActor *Attacker)
     for (auto It = Attacks.CreateIterator(); It; ++It)
         if (!It.Key().IsValid() || Attacker->GetWorld()->GetTimeSeconds() - It.Value().Time > 5)
             It.RemoveCurrent();
+    // Previous contact history belongs to the previous swing, including when this swing misses.
+    if (auto* Combat=Object(Attacker,TEXT("AC_EnemyCombat")))
+        if(auto* Hits=FindFProperty<FArrayProperty>(Combat->GetClass(),TEXT("HitActors")))
+            FScriptArrayHelper(Hits,Hits->ContainerPtrToValuePtr<void>(Combat)).EmptyValues();
     auto *C = Player(Attacker);
     if (!C)
         return;
@@ -668,6 +689,12 @@ void UEntertainerCombatEvents::AttackStarted(AActor *Attacker)
     if (Delta.Size() <= 250 && FVector::DotProduct(Attacker->GetActorForwardVector(), Delta.GetSafeNormal()) > .5)
         Attacks.Add(Attacker, {P, P->GetActorLocation(), Attacker->GetWorld()->GetTimeSeconds(),
                                float(Number(Object(P, TEXT("AC_PlayerHealth")), TEXT("CurrentHealth"))), false});
+}
+void UEntertainerCombatEvents::CancelAttack(AActor *Attacker) { Attacks.Remove(Attacker); }
+void UEntertainerCombatEvents::QueueAttackResolved(AActor *Attacker)
+{
+    if (IsValid(Attacker)) Attacker->GetWorldTimerManager().SetTimerForNextTick(
+        FTimerDelegate::CreateWeakLambda(Attacker, [Attacker]() { AttackResolved(Attacker); }));
 }
 void UEntertainerCombatEvents::AttackResolved(AActor *Attacker)
 {

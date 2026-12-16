@@ -14,7 +14,7 @@ class PROGRESSENEMY_API UProgressEnemyPlayerBridge : public UActorComponent
 public:
     UProgressEnemyPlayerBridge();
     static UProgressEnemyPlayerBridge* FindOrAdd(AActor* Player);
-    void Stun(float Seconds);
+    UFUNCTION(BlueprintCallable,Category="Enemy|Status") void Stun(float Seconds);
     virtual void TickComponent(float Delta, ELevelTick Type, FActorComponentTickFunction* Tick) override;
     virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 private:

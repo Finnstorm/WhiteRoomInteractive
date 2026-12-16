@@ -6,6 +6,6 @@ public class ProgressEnemy : ModuleRules
         PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
         PublicDependencyModuleNames.AddRange(new [] { "Core", "CoreUObject", "Engine", "AIModule", "NavigationSystem", "GameplayTasks", "UMG", "EnhancedInput", "AnimGraphRuntime", "DeveloperSettings" });
         if (Target.bBuildEditor)
-            PrivateDependencyModuleNames.AddRange(new [] { "UnrealEd", "BlueprintGraph", "Kismet", "KismetCompiler", "AnimGraph", "Json", "InputBlueprintNodes" });
+            PrivateDependencyModuleNames.AddRange(new [] { "UnrealEd", "BlueprintGraph", "Kismet", "KismetCompiler", "AnimGraph", "Json", "InputBlueprintNodes", "Niagara", "NiagaraEditor" });
     }
 }

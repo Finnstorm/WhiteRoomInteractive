@@ -1,4 +1,5 @@
 #include "ProgressEnemyCharacter.h"
+#include "UObject/StructOnScope.h"
 #include "ProgressEnemyPlayerBridge.h"
 #include "ProgressEnemyReflection.h"
 #include "AIController.h"
@@ -22,8 +23,18 @@
 #include "Engine/DamageEvents.h"
 #include "DrawDebugHelpers.h"
 #include "TimerManager.h"
+#include "Misc/ScopeExit.h"
 
 using namespace ProgressEnemyReflection;
+namespace {
+void ComboEvent(FName Event, UObject* Value, const TCHAR* Parameter)
+{
+    if (UClass* Events=LoadClass<UObject>(nullptr,TEXT("/Script/DungeonGuidance.EntertainerCombatEvents")))
+        Call(Events->GetDefaultObject(),Event,[&](UFunction* F,uint8* Params){
+            if(auto* Prop=FindFProperty<FObjectPropertyBase>(F,Parameter)) Prop->SetObjectPropertyValue_InContainer(Params,Value);
+        });
+}
+}
 
 AProgressEnemyCharacter::AProgressEnemyCharacter()
 {
@@ -136,8 +147,12 @@ void AProgressEnemyCharacter::SetState(EProgressEnemyState NewState)
 {
     if (State == NewState) return;
     EProgressEnemyState Previous = State;
+    if (Previous == EProgressEnemyState::Attacking) ComboEvent(TEXT("CancelAttack"),this,TEXT("Attacker"));
     if (Previous == EProgressEnemyState::Blocking) StopBlock();
     State = NewState;
+    Tags.Remove(TEXT("EnemyCombat"));
+    if (NewState == EProgressEnemyState::Chase || NewState == EProgressEnemyState::Attacking || NewState == EProgressEnemyState::Blocking) Tags.AddUnique(TEXT("EnemyCombat"));
+    else Tags.Remove(TEXT("EnemyTaser"));
     if (NewState == EProgressEnemyState::Chase) DecisionTime = DecisionInterval;
     if (NewState == EProgressEnemyState::Search) SearchTime = 0;
     bHasMoveGoal = false;
@@ -186,7 +201,8 @@ float AProgressEnemyCharacter::TakeDamage(float DamageAmount, const FDamageEvent
     // Broadcast Unreal point/any-damage events once. This enemy's health is routed below,
     // rather than binding the shared component's old point-damage handler a second time.
     const float Applied = Super::TakeDamage(Adjusted, Event, EventInstigator, Causer);
-    ApplyHealthDamage(Applied);
+    ApplyHealthDamage(Applied,Adjusted<DamageAmount);
+    if (State == EProgressEnemyState::Blocking && Adjusted < DamageAmount && BlockHitMontage) PlayAnimMontage(BlockHitMontage);
     if (State != EProgressEnemyState::Dead && Adjusted == DamageAmount)
     {
         bImpactPending = false;
@@ -236,7 +252,15 @@ void AProgressEnemyCharacter::Tick(float Delta)
     {
         ActionTime -= Delta;
         if (bImpactPending && (ImpactTime -= Delta) <= 0) ResolveAttack();
-        if (ActionTime <= 0) SetState(EProgressEnemyState::Chase);
+        if (ActionTime <= 0)
+        {
+            if (!bReloadVisual && ActiveAttack == EProgressEnemyAttack::Taser && Resources.TaserShots == 0 && TaserReloadMontage)
+            {
+                bReloadVisual = true;
+                ActionTime = FMath::Max(.1f, PlayAnimMontage(TaserReloadMontage));
+            }
+            else { bReloadVisual = false; SetState(EProgressEnemyState::Chase); }
+        }
         return;
     }
     if (State == EProgressEnemyState::Blocking)
@@ -373,20 +397,25 @@ bool AProgressEnemyCharacter::TryAttack(EProgressEnemyAttack Attack)
     StopMoving();
     SetActorRotation(FRotator(0, (Target->GetActorLocation() - GetActorLocation()).Rotation().Yaw, 0));
     ActiveAttack = Attack;
+    bReloadVisual = false;
     const float Rate = FMath::Max(.01f, Attack == EProgressEnemyAttack::Heavy ? HeavyAnimationSpeed : LightAnimationSpeed);
     ImpactTime = Taser ? TaserWindup : MeleeWindup / Rate;
     ActionTime = ImpactTime + (Taser ? TaserShotInterval : MeleeRecovery / Rate);
     bImpactPending = true;
     SetState(EProgressEnemyState::Attacking);
-    UAnimMontage* Montage = Taser ? TaserMontage.Get() : MeleeMontages.Num() ? MeleeMontages[FMath::RandRange(0, MeleeMontages.Num()-1)].Get() : nullptr;
-    if (Montage) PlayAnimMontage(Montage, Taser ? 1.f : Rate);
+    Tags.Remove(TEXT("EnemyTaser")); if (Taser) Tags.AddUnique(TEXT("EnemyTaser"));
+    const auto& Choices = Attack == EProgressEnemyAttack::Heavy ? HeavyMeleeMontages : LightMeleeMontages;
+    UAnimMontage* Montage = Taser ? TaserMontage.Get() : Choices.Num() ? Choices[FMath::RandRange(0, Choices.Num()-1)].Get() : MeleeMontages.Num() ? MeleeMontages[FMath::RandRange(0, MeleeMontages.Num()-1)].Get() : nullptr;
+    if (Montage) { PlayAnimMontage(Montage, Taser ? 1.f : Rate); ActionTime = FMath::Max(ActionTime,Montage->GetPlayLength()/(Taser ? 1.f : Rate)+.1f); }
     else if (Taser && BlockAnimation && GetMesh()->GetAnimInstance())
         GetMesh()->GetAnimInstance()->PlaySlotAnimationAsDynamicMontage(BlockAnimation, TEXT("DefaultSlot"), .1f, .1f);
+    ComboEvent(TEXT("AttackStarted"),this,TEXT("Attacker"));
     OnAttackStarted.Broadcast(Attack, ImpactTime);
     return true;
 }
 void AProgressEnemyCharacter::ResolveAttack()
 {
+    ON_SCOPE_EXIT { ComboEvent(TEXT("AttackResolved"),this,TEXT("Attacker")); };
     bImpactPending = false;
     if (!IsAttackEnabled(ActiveAttack) || !IsLivingPlayer(Target)) return;
     const bool Taser = ActiveAttack == EProgressEnemyAttack::Taser;
@@ -400,6 +429,7 @@ void AProgressEnemyCharacter::ResolveAttack()
         FHitResult VisualHit;
         FCollisionQueryParams Params(SCENE_QUERY_STAT(ProgressEnemyTaser), false, this);
         if (GetWorld()->LineTraceSingleByChannel(VisualHit, Start, End, ECC_Visibility, Params)) End = VisualHit.ImpactPoint;
+        if(UClass* FX=LoadClass<UObject>(nullptr,TEXT("/Script/DungeonGuidance.CombatEffectLibrary"))) Call(FX->GetDefaultObject(),TEXT("TaserFeedback"),[&](UFunction* F,uint8* P){FindFProperty<FObjectPropertyBase>(F,TEXT("WorldContextObject"))->SetObjectPropertyValue_InContainer(P,this);*FindFProperty<FStructProperty>(F,TEXT("Location"))->ContainerPtrToValuePtr<FVector>(P)=End;});
         OnTaserFired.Broadcast(Start, End);
         TaserBeam->SetWorldLocation((Start + End) * .5f);
         TaserBeam->SetWorldRotation(FRotationMatrix::MakeFromZ(End - Start).Rotator());
@@ -438,6 +468,7 @@ bool AProgressEnemyCharacter::TryBlock()
     if (!HasAuthority() || State != EProgressEnemyState::Chase || !bEnableBlock || Resources.BlockHits <= 0 || Resources.BlockRecharge > 0) return false;
     StopMoving();
     SetState(EProgressEnemyState::Blocking);
+    Tags.Remove(TEXT("EnemyTaser"));
     ActionTime = FMath::Max(.01f, BlockDuration);
     PlayBlock();
     return true;
@@ -474,11 +505,15 @@ bool AProgressEnemyCharacter::HandleHealthEvent(UActorComponent* Component, FNam
     else return false;
     return true;
 }
-void AProgressEnemyCharacter::ApplyHealthDamage(float Amount)
+void AProgressEnemyCharacter::ApplyHealthDamage(float Amount,bool bBlocked)
 {
     if (State == EProgressEnemyState::Dead || State == EProgressEnemyState::Finishing || !FMath::IsFinite(Amount) || Amount <= 0) return;
+    ComboEvent(TEXT("BeforeDamage"),EnemyHealth,TEXT("Health"));
     CurrentHealth = FMath::Clamp(CurrentHealth - Amount, 0.f, MaximumHealth);
     UpdateHealthPresentation();
+    ComboEvent(TEXT("AfterEnemyDamage"),EnemyHealth,TEXT("Health"));
+    if(UClass* FX=LoadClass<UObject>(nullptr,TEXT("/Script/DungeonGuidance.CombatEffectLibrary")))
+        Call(FX->GetDefaultObject(),TEXT("DamageFeedback"),[&](UFunction* F,uint8* P){FindFProperty<FObjectPropertyBase>(F,TEXT("WorldContextObject"))->SetObjectPropertyValue_InContainer(P,this);ParamNumber(F,P,TEXT("Amount"),Amount);FindFProperty<FBoolProperty>(F,TEXT("Blocked"))->SetPropertyValue_InContainer(P,bBlocked);});
     if (CurrentHealth <= 0) Die();
 }
 bool AProgressEnemyCharacter::CanBeFinished() const
@@ -544,14 +579,18 @@ void AProgressEnemyCharacter::ReleasePlayer()
 }
 void AProgressEnemyCharacter::FinishFinisher()
 {
+    ComboEvent(TEXT("BeginFinisher"),EnemyHealth,TEXT("Health"));
+    ComboEvent(TEXT("BeforeDamage"),EnemyHealth,TEXT("Health"));
     ReleasePlayer();
     CurrentHealth = 0;
     SetBool(EnemyHealth, TEXT("FinisherActive"), false);
     Die();
+    ComboEvent(TEXT("AfterEnemyDamage"),EnemyHealth,TEXT("Health"));
 }
 void AProgressEnemyCharacter::Die()
 {
     if (State == EProgressEnemyState::Dead) return;
+    const bool WasFinishing = State == EProgressEnemyState::Finishing;
     StopMoving();
     bImpactPending = false;
     SetState(EProgressEnemyState::Dead);
@@ -559,8 +598,8 @@ void AProgressEnemyCharacter::Die()
     GetCharacterMovement()->DisableMovement();
     StopAnimMontage();
     GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-    GetMesh()->SetCollisionProfileName(TEXT("Ragdoll"));
-    GetMesh()->SetSimulatePhysics(true);
+    if (!WasFinishing && DeathMontage && PlayAnimMontage(DeathMontage) > 0) GetWorldTimerManager().SetTimer(RagdollTimer,this,&AProgressEnemyCharacter::BeginRagdoll,.65f,false);
+    else BeginRagdoll();
     FinisherPrompt->SetHiddenInGame(true);
     TArray<UWidgetComponent*> Widgets;
     GetComponents(Widgets);
@@ -568,6 +607,13 @@ void AProgressEnemyCharacter::Die()
     UpdateHealthPresentation();
     SetActorTickEnabled(false);
     TaserBeam->SetHiddenInGame(true);
+    if (UClass* Rewards=LoadClass<UObject>(nullptr,TEXT("/Script/DungeonGuidance.RunRewardLibrary")))
+        if (UFunction* F=Rewards->FindFunctionByName(TEXT("RewardEnemyDeath")))
+        {
+            FStructOnScope Args(F);
+            FindFProperty<FObjectPropertyBase>(F,TEXT("WorldContextObject"))->SetObjectPropertyValue_InContainer(Args.GetStructMemory(),this);
+            Rewards->GetDefaultObject()->ProcessEvent(F,Args.GetStructMemory());
+        }
     OnDied.Broadcast();
     // Preserve the existing kill/sanity interaction, without assuming the manager exists.
     UClass* SanityClass = LoadClass<AActor>(nullptr, TEXT("/Game/ShaderMats/Sanity.Sanity_C"));
@@ -577,6 +623,12 @@ void AProgressEnemyCharacter::Die()
 void AProgressEnemyCharacter::EndPlay(const EEndPlayReason::Type Reason)
 {
     GetWorldTimerManager().ClearTimer(FinishTimer);
+    GetWorldTimerManager().ClearTimer(RagdollTimer);
     ReleasePlayer();
     Super::EndPlay(Reason);
+}
+void AProgressEnemyCharacter::BeginRagdoll()
+{
+    GetMesh()->SetCollisionProfileName(TEXT("Ragdoll"));
+    GetMesh()->SetSimulatePhysics(true);
 }

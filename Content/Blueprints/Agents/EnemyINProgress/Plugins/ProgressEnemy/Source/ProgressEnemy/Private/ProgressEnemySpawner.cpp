@@ -22,7 +22,7 @@ AProgressEnemySpawner::AProgressEnemySpawner()
 void AProgressEnemySpawner::BeginPlay()
 {
     Super::BeginPlay();
-    Random.Initialize(Seed);
+    ActiveSeed = Seed; Random.Initialize(Seed);
 #if !UE_BUILD_SHIPPING
     if (FParse::Param(FCommandLine::Get(), TEXT("ProgressEnemyVerifyTestScene")))
     {
@@ -51,7 +51,7 @@ void AProgressEnemySpawner::Tick(float Delta)
 {
     Super::Tick(Delta);
     Spawned.RemoveAll([](const TWeakObjectPtr<AProgressEnemyCharacter>& E) { return !E.IsValid() || E->State == EProgressEnemyState::Dead; });
-    AliveCount = Spawned.Num();
+    AliveCount = CountLivingEnemies();
     if (bAutoSpawn) SpawnPendingEnemies();
 }
 bool AProgressEnemySpawner::IsReady()
@@ -69,10 +69,10 @@ bool AProgressEnemySpawner::IsReady()
     auto* Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld());
     return Nav && Nav->GetDefaultNavDataInstance(FNavigationSystem::DontCreate) && !UNavigationSystemV1::IsNavigationBeingBuiltOrLocked(this);
 }
-bool AProgressEnemySpawner::FindSpawnLocation(AActor* Room, FVector& Location)
+bool AProgressEnemySpawner::FindSpawnLocation(AActor* Room, FVector& Location, TSubclassOf<AProgressEnemyCharacter> SpawnClass)
 {
     auto* Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld());
-    const auto* Defaults = EnemyClass->GetDefaultObject<AProgressEnemyCharacter>();
+    const auto* Defaults = SpawnClass->GetDefaultObject<AProgressEnemyCharacter>();
     const float Radius = Defaults->GetCapsuleComponent()->GetScaledCapsuleRadius();
     const float HalfHeight = Defaults->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
     APawn* Player = UGameplayStatics::GetPlayerPawn(this, 0);
@@ -107,6 +107,8 @@ bool AProgressEnemySpawner::FindSpawnLocation(AActor* Room, FVector& Location)
 void AProgressEnemySpawner::SpawnPendingEnemies()
 {
     if (!IsReady()) return;
+    if (IsValid(MapGenerator)) Seed=int32(ProgressEnemyReflection::Number(MapGenerator,TEXT("Seed"),Seed));
+    if (ActiveSeed != Seed) { ActiveSeed=Seed; Random.Initialize(Seed); }
     TArray<AActor*> Rooms;
     if (bSpawnAroundSpawner) Rooms.Add(this);
     else
@@ -118,8 +120,7 @@ void AProgressEnemySpawner::SpawnPendingEnemies()
     Rooms.Sort([](const AActor& A, const AActor& B) { return A.GetName() < B.GetName(); });
     AActor* StartRoom = Cast<AActor>(ProgressEnemyReflection::Object(MapGenerator, TEXT("SpawnRoom")));
     int32 SpawnBudget = FMath::Max(1, SpawnBudgetPerTick);
-    AliveCount = 0;
-    for (auto& Enemy : Spawned) if (Enemy.IsValid() && Enemy->State != EProgressEnemyState::Dead) ++AliveCount;
+    AliveCount = CountLivingEnemies();
     for (AActor* Room : Rooms)
     {
         if (bSkipPlayerSpawnRoom && (Room == StartRoom || Room->GetClass()->GetName().Contains(TEXT("Spawn_Room")))) continue;
@@ -130,9 +131,10 @@ void AProgressEnemySpawner::SpawnPendingEnemies()
         {
             --SpawnBudget;
             FVector Location;
-            if (!FindSpawnLocation(Room, Location)) break; // Retry on a later tick; no quota consumed.
+            const auto SpawnClass=SelectEnemyClass();
+            if (!SpawnClass || !FindSpawnLocation(Room, Location, SpawnClass)) break; // Retry on a later tick; no quota consumed.
             const FTransform Transform(FRotator(0, Random.FRandRange(-180,180), 0), Location);
-            auto* Enemy = GetWorld()->SpawnActorDeferred<AProgressEnemyCharacter>(EnemyClass, Transform, this, nullptr, ESpawnActorCollisionHandlingMethod::DontSpawnIfColliding);
+            auto* Enemy = GetWorld()->SpawnActorDeferred<AProgressEnemyCharacter>(SpawnClass, Transform, this, nullptr, ESpawnActorCollisionHandlingMethod::DontSpawnIfColliding);
             if (!Enemy) break;
             Enemy->Difficulty = Difficulty; // Available to construction scripts and BeginPlay.
             UGameplayStatics::FinishSpawningActor(Enemy, Transform);
@@ -157,5 +159,32 @@ void AProgressEnemySpawner::ResetSpawner(bool bDestroySpawnedEnemies)
     if (bDestroySpawnedEnemies) for (auto& Enemy : Spawned) if (Enemy.IsValid()) Enemy->Destroy();
     if (bDestroySpawnedEnemies) Spawned.Empty();
     RoomQuota.Empty(); RoomSpawnCount.Empty();
-    Random.Initialize(Seed);
+    ActiveSeed = Seed; Random.Initialize(Seed);
+}
+
+TSubclassOf<AProgressEnemyCharacter> AProgressEnemySpawner::SelectEnemyClass()
+{
+    if(!bUseSpawnMix)return EnemyClass;
+    float Total=0;
+    for(const auto& Choice:SpawnMix)if(Choice.EnemyClass&&FMath::IsFinite(Choice.Weight))Total+=FMath::Max(0.f,Choice.Weight);
+    if(Total<=0)return EnemyClass;
+    float Pick=Random.FRand()*Total;
+    for(const auto& Choice:SpawnMix)if(Choice.EnemyClass&&Choice.Weight>0&&FMath::IsFinite(Choice.Weight)) {
+        Pick-=Choice.Weight;if(Pick<=0)return Choice.EnemyClass;
+    }
+    return EnemyClass;
+}
+int32 AProgressEnemySpawner::CountLivingEnemies() const
+{
+    int32 Count=0;
+    for(TActorIterator<AActor> It(GetWorld());It;++It) {
+        if(It->IsActorBeingDestroyed())continue;
+        if(auto* Native=Cast<AProgressEnemyCharacter>(*It)) {
+            if(Native->State!=EProgressEnemyState::Dead)++Count;
+        } else if(It->ActorHasTag(TEXT("Enemy"))&&It->FindFunction(TEXT("SetDifficultyLevels"))) {
+            UObject* Health=ProgressEnemyReflection::Object(*It,TEXT("Health"));
+            if(ProgressEnemyReflection::Number(Health,TEXT("CurrentHealth"))>0)++Count;
+        }
+    }
+    return Count;
 }

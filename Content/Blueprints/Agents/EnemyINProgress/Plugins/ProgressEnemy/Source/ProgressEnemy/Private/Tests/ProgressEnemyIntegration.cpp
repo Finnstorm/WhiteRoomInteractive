@@ -15,6 +15,9 @@
 #include "Kismet/GameplayStatics.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Components/BoxComponent.h"
+#include "Animation/AnimInstance.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "TimerManager.h"
 #endif
 
 FString UProgressEnemyEditorLibrary::RunIntegrationChecks()
@@ -187,6 +190,31 @@ FString UProgressEnemyEditorLibrary::RunIntegrationChecks()
         if (Level==0) { DecisionEnemy->Tick(.25f); Check(DecisionEnemy->State==EProgressEnemyState::Attacking,TEXT("Base intelligence attacks after the longer delay")); }
         DecisionEnemy->Destroy();
     }
+    // Exercise the configured animation assets through the native action lifecycle.
+    if (UClass* AnimatedClass=LoadClass<AProgressEnemyCharacter>(nullptr,TEXT("/Game/Blueprints/Agents/EnemyINProgress/BP_ProgressEnemy.BP_ProgressEnemy_C")))
+    {
+        Player->ApplyDifficulty(Player->Difficulty,true);
+        Player->SetCanBeDamaged(true);
+        Player->SetActorLocation(FVector(500,12000,100));
+        auto* Animated=World->SpawnActor<AProgressEnemyCharacter>(AnimatedClass,FVector(0,12000,100),FRotator::ZeroRotator,Params);
+        Animated->bEnableLightMelee=false;Animated->bEnableHeavyMelee=false;Animated->bEnableBlock=false;Animated->NotifyPlayerDamage(Player);
+        Check(Animated->TryAttack(EProgressEnemyAttack::Taser) && Animated->GetMesh()->GetAnimInstance()->Montage_IsPlaying(Animated->TaserMontage),TEXT("Configured native enemy plays taser fire montage"));
+        Animated->Tick(.5f);Animated->Tick(1.1f);
+        Check(Animated->TryAttack(EProgressEnemyAttack::Taser),TEXT("Configured native enemy can fire second animated shot"));
+        Animated->Tick(.5f);Animated->Tick(1.1f);
+        Check(Animated->State==EProgressEnemyState::Attacking && Animated->GetMesh()->GetAnimInstance()->Montage_IsPlaying(Animated->TaserReloadMontage),TEXT("Empty native taser plays stationary reload once after fire recovery"));
+        Animated->Tick(1.9f);
+        Check(Animated->State==EProgressEnemyState::Chase,TEXT("Native reload visual returns to chase without repeating"));
+        World->GetTimerManager().Tick(0);
+        Animated->TakeDamage(Animated->MaximumHealth,Damage,PC,Player);
+        Check(Animated->State==EProgressEnemyState::Dead&&!Animated->GetMesh()->IsSimulatingPhysics(),TEXT("Native death starts animated collapse before physics"));
+        // This fixture advances gameplay manually; timers also require a new engine frame.
+        ++GFrameCounter;
+        World->GetTimerManager().Tick(.7f);
+        Check(Animated->GetMesh()->IsSimulatingPhysics(),TEXT("Native death hands off to ragdoll after 0.65 seconds"));
+        Animated->Destroy();
+    }
+    else Check(false,TEXT("Configured native animation enemy class exists"));
     World->EndPlay(EEndPlayReason::Quit);
     World->DestroyWorld(false);
     GEngine->DestroyWorldContext(World);

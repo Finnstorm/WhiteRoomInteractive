@@ -909,7 +909,7 @@ void UDungeonGuidanceComponent::UpdateSmell(float Dt)
             }
 
     const FVector Lift(0,0,SmellHeightAboveFloor);
-    int Best=-1;double Distance=MAX_dbl;FVector Join;
+    int Best=-1;double Distance=MAX_dbl;FVector Join=FVector::ZeroVector;
     // Project the visible start, rather than the player, onto the route. This avoids a backwards loop.
     for(int I=0;I<FloorRoute.Num()-1;++I)
     {
@@ -1365,5 +1365,3 @@ void UDungeonGuidanceComponent::ConnectUnusedExits()
     Links.Append(ExtraLinks);
 }
 #include "DungeonCorridorNetwork.inl"
-
-

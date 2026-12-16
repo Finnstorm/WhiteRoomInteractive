@@ -1,0 +1,278 @@
+{
+  "BaseTree_Main1": {
+    "Damage": 0,
+    "Block": 1,
+    "Health": 0,
+    "MovementSpeed": 0
+  },
+  "BaseTree_M1_U1": {
+    "Damage": 0,
+    "Block": 1,
+    "Health": 0,
+    "MovementSpeed": 0
+  },
+  "BaseTree_M1_U2": {
+    "Damage": 0,
+    "Block": 1,
+    "Health": 0,
+    "MovementSpeed": 0
+  },
+  "BaseTree_M1_U3": {
+    "Damage": 0,
+    "Block": 1,
+    "Health": 0,
+    "MovementSpeed": 0
+  },
+  "BaseTree_Main2": {
+    "Damage": 0,
+    "Block": 0,
+    "Health": 1,
+    "MovementSpeed": 0
+  },
+  "BaseTree_M2_U1": {
+    "Damage": 0,
+    "Block": 0,
+    "Health": 1,
+    "MovementSpeed": 0
+  },
+  "BaseTree_M2_U2": {
+    "Damage": 0,
+    "Block": 0,
+    "Health": 1,
+    "MovementSpeed": 0
+  },
+  "BaseTree_M2_U3": {
+    "Damage": 0,
+    "Block": 0,
+    "Health": 1,
+    "MovementSpeed": 0
+  },
+  "BaseTree_Main3": {
+    "Damage": 0,
+    "Block": 0,
+    "Health": 0,
+    "MovementSpeed": 1
+  },
+  "BaseTree_M3_U1": {
+    "Damage": 0,
+    "Block": 0,
+    "Health": 0,
+    "MovementSpeed": 1
+  },
+  "BaseTree_M3_U2": {
+    "Damage": 0,
+    "Block": 0,
+    "Health": 0,
+    "MovementSpeed": 1
+  },
+  "BaseTree_M3_U3": {
+    "Damage": 0,
+    "Block": 0,
+    "Health": 0,
+    "MovementSpeed": 1
+  },
+  "BountyHunter_Unlock": {
+    "Damage": 1,
+    "Block": 0,
+    "Health": 0,
+    "MovementSpeed": 0
+  },
+  "BountyHunter_Main1": {
+    "Damage": 1,
+    "Block": 0,
+    "Health": 0,
+    "MovementSpeed": 0
+  },
+  "BountyHunter_Main3": {
+    "Damage": 1,
+    "Block": 0,
+    "Health": 0,
+    "MovementSpeed": 0
+  },
+  "BountyHunter_M1_U1": {
+    "Damage": 1,
+    "Block": 0,
+    "Health": 0,
+    "MovementSpeed": 0
+  },
+  "BountyHunter_M1_U2": {
+    "Damage": 1,
+    "Block": 0,
+    "Health": 0,
+    "MovementSpeed": 0
+  },
+  "BountyHunter_M1_U3": {
+    "Damage": 1,
+    "Block": 0,
+    "Health": 0,
+    "MovementSpeed": 0
+  },
+  "BountyHunter_M2_U3": {
+    "Damage": 1,
+    "Block": 0,
+    "Health": 0,
+    "MovementSpeed": 0
+  },
+  "BountyHunter_M3_U1": {
+    "Damage": 1,
+    "Block": 0,
+    "Health": 0,
+    "MovementSpeed": 0
+  },
+  "BountyHunter_M3_U2": {
+    "Damage": 1,
+    "Block": 0,
+    "Health": 0,
+    "MovementSpeed": 0
+  },
+  "BountyHunter_M3_U3": {
+    "Damage": 1,
+    "Block": 0,
+    "Health": 0,
+    "MovementSpeed": 0
+  },
+  "BountyHunter_M4_U2": {
+    "Damage": 1,
+    "Block": 0,
+    "Health": 0,
+    "MovementSpeed": 0
+  },
+  "Entertainer_Unlock": {
+    "Damage": 1,
+    "Block": 0,
+    "Health": 0,
+    "MovementSpeed": 0
+  },
+  "Entertainer_Main1": {
+    "Damage": 1,
+    "Block": 0,
+    "Health": 0,
+    "MovementSpeed": 0
+  },
+  "Entertainer_Main3": {
+    "Damage": 1,
+    "Block": 0,
+    "Health": 0,
+    "MovementSpeed": 0
+  },
+  "Entertainer_Main4": {
+    "Damage": 1,
+    "Block": 0,
+    "Health": 0,
+    "MovementSpeed": 0
+  },
+  "Entertainer_M1_U1": {
+    "Damage": 1,
+    "Block": 0,
+    "Health": 0,
+    "MovementSpeed": 0
+  },
+  "Entertainer_M1_U2": {
+    "Damage": 1,
+    "Block": 0,
+    "Health": 0,
+    "MovementSpeed": 0
+  },
+  "Entertainer_M1_U3": {
+    "Damage": 1,
+    "Block": 0,
+    "Health": 0,
+    "MovementSpeed": 0
+  },
+  "Entertainer_M3_U1": {
+    "Damage": 1,
+    "Block": 0,
+    "Health": 0,
+    "MovementSpeed": 0
+  },
+  "Entertainer_M3_U2": {
+    "Damage": 1,
+    "Block": 0,
+    "Health": 0,
+    "MovementSpeed": 0
+  },
+  "Entertainer_M3_U3": {
+    "Damage": 1,
+    "Block": 0,
+    "Health": 0,
+    "MovementSpeed": 0
+  },
+  "Entertainer_M4_U1": {
+    "Damage": 1,
+    "Block": 0,
+    "Health": 0,
+    "MovementSpeed": 0
+  },
+  "Entertainer_M4_U2": {
+    "Damage": 1,
+    "Block": 0,
+    "Health": 0,
+    "MovementSpeed": 0
+  },
+  "Entertainer_M4_U3": {
+    "Damage": 1,
+    "Block": 0,
+    "Health": 0,
+    "MovementSpeed": 0
+  },
+  "BountyHunter_Main2": {
+    "Damage": 0,
+    "Block": 0,
+    "Health": 0,
+    "MovementSpeed": 1
+  },
+  "BountyHunter_M2_U1": {
+    "Damage": 0,
+    "Block": 0,
+    "Health": 0,
+    "MovementSpeed": 1
+  },
+  "BountyHunter_M4_U1": {
+    "Damage": 0,
+    "Block": 0,
+    "Health": 0,
+    "MovementSpeed": 1
+  },
+  "Entertainer_Main2": {
+    "Damage": 0,
+    "Block": 0,
+    "Health": 0,
+    "MovementSpeed": 1
+  },
+  "Entertainer_M2_U1": {
+    "Damage": 0,
+    "Block": 0,
+    "Health": 0,
+    "MovementSpeed": 1
+  },
+  "Entertainer_M2_U2": {
+    "Damage": 0,
+    "Block": 0,
+    "Health": 0,
+    "MovementSpeed": 1
+  },
+  "Entertainer_M2_U3": {
+    "Damage": 0,
+    "Block": 0,
+    "Health": 0,
+    "MovementSpeed": 1
+  },
+  "BountyHunter_Main4": {
+    "Damage": 1,
+    "Block": 0,
+    "Health": 0,
+    "MovementSpeed": 1
+  },
+  "BountyHunter_M2_U2": {
+    "Damage": 1,
+    "Block": 0,
+    "Health": 0,
+    "MovementSpeed": 1
+  },
+  "BountyHunter_M4_U3": {
+    "Damage": 1,
+    "Block": 0,
+    "Health": 0,
+    "MovementSpeed": 1
+  }
+}

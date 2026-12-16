@@ -1,4 +1,5 @@
 #include "BountyHunter.h"
+#include "CombatEffects.h"
 #include "Entertainer.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
@@ -108,6 +109,7 @@ void UBountyHunterTargetComponent::ApplyStun(float Duration, float SpeedMultipli
     Multiplier = StunRemaining > 0 ? FMath::Min(Multiplier, FMath::Clamp(SpeedMultiplier, 0.f, 1.f))
                                    : FMath::Clamp(SpeedMultiplier, 0.f, 1.f);
     StunRemaining = FMath::Max(StunRemaining, Duration);
+    UCombatEffectLibrary::SyncStunVisual(this,GetOwner(),StunRemaining);
     UpdateSlow();
 }
 void UBountyHunterTargetComponent::ApplyFright(float Duration, float SpeedMultiplier)
@@ -124,6 +126,7 @@ void UBountyHunterTargetComponent::Restore()
     if (auto *M = Movement.Get())
         if (FMath::IsNearlyEqual(M->MaxWalkSpeed, AppliedSpeed, 1.f))
             M->MaxWalkSpeed = OriginalSpeed;
+    UCombatEffectLibrary::SyncStunVisual(this,GetOwner(),0);
     StunRemaining = 0;
     FrightRemaining = 0;
     Movement.Reset();
@@ -134,6 +137,7 @@ void UBountyHunterTargetComponent::TickComponent(float Dt, ELevelTick Tick, FAct
     if (StunRemaining <= 0 && FrightRemaining <= 0)
         return;
     StunRemaining = FMath::Max(0.f, StunRemaining - Dt);
+    UCombatEffectLibrary::SyncStunVisual(this,GetOwner(),StunRemaining);
     FrightRemaining = FMath::Max(0.f, FrightRemaining - Dt);
     if (StunRemaining <= 0 && FrightRemaining <= 0)
         Restore();
@@ -424,6 +428,7 @@ void UBountyHunterComponent::FireAtNotify()
     if (Bullet)
     {
         Bullet->Launch(this, Stats, Settings, Target - Muzzle);
+        UCombatEffectLibrary::PlayImpact(this,4,Muzzle,View);
         --Bullets;
         LastShot = GetWorld()->GetTimeSeconds();
         Feedback(this, FString::Printf(TEXT("Bounty Hunter: %d / %d bullets"), Bullets, Stats.MaxBullets));
@@ -539,36 +544,24 @@ bool UBountyHunterComponent::DamageEnemy(AActor *Target, float Damage, const FHi
     if (!H || ReadNumber(H, TEXT("CurrentHealth")) <= 0)
         return false;
     const bool WasArmed = Armed(Target);
-    auto *Fn = H->FindFunction(TEXT("ProcessDamage"));
-    if (!Fn)
-        return false;
-    FStructOnScope Args(Fn);
-    for (TFieldIterator<FProperty> I(Fn); I; ++I)
-        if (I->HasAnyPropertyFlags(CPF_Parm))
-        {
-            if (auto *N = CastField<FNumericProperty>(*I))
-            {
-                auto *V = N->ContainerPtrToValuePtr<void>(Args.GetStructMemory());
-                double Value = I->GetFName() == TEXT("DamageAmount") ? Damage
-                               : I->GetFName() == TEXT("DeathDelay") ? 2.
-                                                                     : 0.;
-                if (N->IsFloatingPoint())
-                    N->SetFloatingPointPropertyValue(V, Value);
-            }
-        }
+    const float Before = ReadNumber(H, TEXT("CurrentHealth"));
     UEntertainerCombatEvents::SetDamageSource(Target, GetOwner(), TEXT("Ability"));
-    H->ProcessEvent(Fn, Args.GetStructMemory());
+    auto* Pawn = Cast<APawn>(GetOwner());
+    UGameplayStatics::ApplyPointDamage(Target, Damage,
+        (Target->GetActorLocation()-GetOwner()->GetActorLocation()).GetSafeNormal(), Hit,
+        Pawn ? Pawn->GetController() : nullptr, GetOwner(), nullptr);
     bool Killed =
         !IsValid(Target) || Target->IsActorBeingDestroyed() || !IsValid(H) || ReadNumber(H, TEXT("CurrentHealth")) <= 0;
     if (Killed && WasArmed && AllowRefund)
         Bullets = FMath::Min(Bullets + 1, Stats.MaxBullets);
-    return true;
+    return Killed || ReadNumber(H, TEXT("CurrentHealth")) < Before;
 }
 void UBountyHunterComponent::ResolveImpact(const FHitResult &Hit, const FBountyHunterStats &Fired)
 {
     if (!Settings)
         return;
     AActor *Direct = Hit.GetActor();
+    UCombatEffectLibrary::PlayImpact(this,Fired.Explosion?2:1,Hit.ImpactPoint+Hit.ImpactNormal*3,Hit.ImpactNormal.Rotation());
     if (DamageEnemy(Direct, Fired.Damage, Hit, Fired.KillRefund) && Fired.Stun && IsValid(Direct) &&
         EnemyHealth(Direct) && ReadNumber(EnemyHealth(Direct), TEXT("CurrentHealth")) > 0)
     {

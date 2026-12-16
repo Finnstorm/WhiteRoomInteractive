@@ -1,6 +1,7 @@
 #include "ProgressEnemyWorldSubsystem.h"
 #include "ProgressEnemySpawner.h"
 #include "EngineUtils.h"
+#include "Engine/GameInstance.h"
 #include "ProgressEnemyCharacter.h"
 #include "ProgressEnemyReflection.h"
 #include "NavigationSystem.h"
@@ -18,9 +19,13 @@ void UProgressEnemyWorldSubsystem::OnWorldBeginPlay(UWorld& World)
 {
     Super::OnWorldBeginPlay(World);
     if (World.GetNetMode() == NM_Client || !GetDefault<UProgressEnemySettings>()->bAutoCreateDungeonSpawner || !World.GetMapName().Contains(TEXT("ProceduralDungeon"))) return;
-    for (TActorIterator<AProgressEnemySpawner> It(&World); It; ++It) return;
-    UClass* Class = LoadClass<AProgressEnemySpawner>(nullptr, TEXT("/Game/Blueprints/Agents/EnemyINProgress/BP_ProgressEnemySpawner.BP_ProgressEnemySpawner_C"));
-    if (Class) World.SpawnActor<AProgressEnemySpawner>(Class);
+    bool HasSpawner=false;
+    for (TActorIterator<AActor> It(&World); It; ++It)
+        if (It->IsA<AProgressEnemySpawner>() || It->GetClass()->GetPathName()==TEXT("/Game/Blueprints/Agents/EnemyINProgress/BlueprintOnly/BP_EnemySpawner.BP_EnemySpawner_C")) HasSpawner=true;
+    if (!HasSpawner) {
+        UClass* Class = LoadClass<AProgressEnemySpawner>(nullptr, TEXT("/Game/Blueprints/Agents/EnemyINProgress/BP_ProgressEnemySpawner.BP_ProgressEnemySpawner_C"));
+        if (Class) World.SpawnActor<AProgressEnemySpawner>(Class);
+    }
 #if !UE_BUILD_SHIPPING
     // Explicit opt-in smoke-test mode. Normal gameplay never exits or writes this report.
     if (FParse::Param(FCommandLine::Get(), TEXT("ProgressEnemyVerifyDungeon")))
@@ -44,7 +49,16 @@ void UProgressEnemyWorldSubsystem::OnWorldBeginPlay(UWorld& World)
                 if (It->GetController()) ++Controllers;
                 if (It->GetVelocity().Size2D() > 5) ++Moving;
             }
-            const FString Report = FString::Printf(TEXT("MapComplete=%d Spawners=%d Enemies=%d Controllers=%d Moving=%d NavigationBuilding=%d\nRESULT %s\n"), Complete, Spawners, Enemies, Controllers, Moving, UNavigationSystemV1::IsNavigationBeingBuiltOrLocked(W), Complete && Enemies>0 && Controllers==Enemies ? TEXT("PASS") : TEXT("FAIL"));
+            int32 LegacySpawners=0, Alive=0, Cap=0;TSet<UClass*> Roles;
+            for(TActorIterator<AActor> It(W);It;++It)
+                if(It->GetClass()->GetPathName().StartsWith(TEXT("/Game/Blueprints/Agents/Enemy-Agent/EnemyAI/BP_EnemySpawner")))++LegacySpawners;
+            for(TActorIterator<AProgressEnemyCharacter> It(W);It;++It) {
+                Roles.Add(It->GetClass());if(It->State!=EProgressEnemyState::Dead)++Alive;
+            }
+            for(TActorIterator<AProgressEnemySpawner> It(W);It;++It)Cap=It->MaximumAlive;
+            auto* SlotProperty=FindFProperty<FStrProperty>(W->GetGameInstance()->GetClass(),TEXT("Slot Name"));
+            const FString Slot=SlotProperty?SlotProperty->GetPropertyValue_InContainer(W->GetGameInstance()):TEXT("None");
+            const FString Report = FString::Printf(TEXT("MapComplete=%d Spawners=%d LegacySpawners=%d Enemies=%d Alive=%d Cap=%d Roles=%d Controllers=%d Moving=%d NavigationBuilding=%d SaveSlot=%s\nRESULT %s\n"), Complete, Spawners, LegacySpawners, Enemies, Alive, Cap, Roles.Num(), Controllers, Moving, UNavigationSystemV1::IsNavigationBeingBuiltOrLocked(W), *Slot, Complete && Spawners==1 && LegacySpawners==0 && Enemies>0 && Alive<=Cap && Roles.Num()==3 && Controllers==Enemies ? TEXT("PASS") : TEXT("FAIL"));
             UE_LOG(LogTemp, Display, TEXT("PROGRESS_ENEMY_DUNGEON %s"), *Report);
             FFileHelper::SaveStringToFile(Report, *(FPaths::ProjectContentDir()/TEXT("Blueprints/Agents/EnemyINProgress/DungeonVerification.txt")));
             FPlatformMisc::RequestExit(false);
