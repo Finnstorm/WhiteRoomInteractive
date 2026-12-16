@@ -47,19 +47,40 @@ bool ReadBool(UObject *O, FName Name)
             return P->GetPropertyValue_InContainer(O);
     return false;
 }
-TSet<FName> Purchased(UObject *Context)
+// Read the live save on every refresh. Only these three unlocks affect the bar.
+struct FBarUnlocks
 {
-    TSet<FName> IDs;
+    bool Dash = false;
+    bool BountyHunter = false;
+    bool Entertainer = false;
+};
+
+FBarUnlocks Purchased(UObject *Context)
+{
+    FBarUnlocks Result;
     auto *Save = ReadObject(UGameplayStatics::GetGameInstance(Context), TEXT("SaveGameRef"));
-    if (Save)
-        if (auto *P = FindFProperty<FArrayProperty>(Save->GetClass(), TEXT("UnlockedSkillNodeIDs")))
-        {
-            FScriptArrayHelper A(P, P->ContainerPtrToValuePtr<void>(Save));
-            if (auto *Inner = CastField<FNameProperty>(P->Inner))
-                for (int I = 0; I < A.Num(); ++I)
-                    IDs.Add(Inner->GetPropertyValue(A.GetRawPtr(I)));
-        }
-    return IDs;
+    if (!Save)
+        return Result;
+
+    auto *P = FindFProperty<FArrayProperty>(Save->GetClass(), TEXT("UnlockedSkillNodeIDs"));
+    auto *Inner = P ? CastField<FNameProperty>(P->Inner) : nullptr;
+    if (!Inner)
+        return Result;
+
+    static const FName Dash(TEXT("BaseTree_Main3"));
+    static const FName BountyHunter(TEXT("BountyHunter_Unlock"));
+    static const FName Entertainer(TEXT("Entertainer_Unlock"));
+    FScriptArrayHelper A(P, P->ContainerPtrToValuePtr<void>(Save));
+    for (int I = 0; I < A.Num(); ++I)
+    {
+        const FName ID = Inner->GetPropertyValue(A.GetRawPtr(I));
+        Result.Dash |= ID == Dash;
+        Result.BountyHunter |= ID == BountyHunter;
+        Result.Entertainer |= ID == Entertainer;
+        if (Result.Dash && Result.BountyHunter && Result.Entertainer)
+            break;
+    }
+    return Result;
 }
 FString FriendlyKey(const FKey &K)
 {
@@ -82,21 +103,16 @@ FString FriendlyKey(const FKey &K)
 
 // All icon coordinates are normalized to a 64px square and scaled at paint time.
 using FPath = TArray<FVector2D>;
-FPath Cubic(FVector2D Start, FVector2D C0, FVector2D C1, FVector2D End, int Samples = 16)
+void AppendCurve(FPath &P, FVector2D C0, FVector2D C1, FVector2D End)
 {
-    FPath P;
-    for (int I = 0; I <= Samples; ++I)
+    const FVector2D Start = P.Last();
+    constexpr int Samples = 16;
+    P.Reserve(P.Num() + Samples);
+    for (int I = 1; I <= Samples; ++I)
     {
         double T = double(I) / Samples, U = 1 - T;
         P.Add(Start * (U * U * U) + C0 * (3 * U * U * T) + C1 * (3 * U * T * T) + End * (T * T * T));
     }
-    return P;
-}
-void AppendCurve(FPath &P, FVector2D C0, FVector2D C1, FVector2D End)
-{
-    auto Next = Cubic(P.Last(), C0, C1, End);
-    Next.RemoveAt(0);
-    P.Append(Next);
 }
 double Cross(FVector2D A, FVector2D B)
 {
@@ -111,6 +127,7 @@ struct FPainter
     FPath Transform(const FPath &P, FVector2D Origin, float Size) const
     {
         FPath R;
+        R.Reserve(P.Num());
         for (auto V : P)
             R.Add(Origin + V * (Size / 64.));
         return R;
@@ -120,11 +137,12 @@ struct FPainter
         if (P.Num() < 2)
             return;
         TArray<FVector2f> V;
+        V.Reserve(P.Num() + (Closed ? 1 : 0));
         for (auto A : P)
             V.Add(FVector2f(A));
         if (Closed)
             V.Add(FVector2f(V[0]));
-        FSlateDrawElement::MakeLines(Elements, Layer, G.ToPaintGeometry(), V, ESlateDrawEffect::None, Color, true,
+        FSlateDrawElement::MakeLines(Elements, Layer, G.ToPaintGeometry(), MoveTemp(V), ESlateDrawEffect::None, Color, true,
                                      Thickness);
     }
     void Fill(FPath P) const
@@ -137,13 +155,16 @@ struct FPainter
         if (Area < 0)
             Algo::Reverse(P);
         TArray<FSlateVertex> V;
+        V.Reserve(P.Num());
+        const FColor Tint = Color.ToFColor(true);
         for (auto A : P)
             V.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(G.GetAccumulatedRenderTransform(), FVector2f(A),
-                                                                     FVector2f(.5, .5), Color.ToFColor(true)));
-        TArray<int32> Ring;
+                                                                     FVector2f(.5, .5), Tint));
+        TArray<int32, TInlineAllocator<40>> Ring;
         for (int I = 0; I < P.Num(); ++I)
             Ring.Add(I);
         TArray<SlateIndex> Indices;
+        Indices.Reserve(3 * (P.Num() - 2));
         for (int Limit = 0; Ring.Num() > 2 && Limit < P.Num() * P.Num(); ++Limit)
         {
             bool Clipped = false;
@@ -163,7 +184,7 @@ struct FPainter
                 if (Inside)
                     continue;
                 Indices.Append({SlateIndex(A), SlateIndex(B), SlateIndex(C)});
-                Ring.RemoveAt(J);
+                Ring.RemoveAt(J, 1, EAllowShrinking::No);
                 Clipped = true;
                 break;
             }
@@ -181,79 +202,89 @@ struct FPainter
             Line(P, Width);
             return;
         }
-        FPath Left, Right;
+        FPath Ring;
+        Ring.SetNumUninitialized(2 * P.Num());
         for (int I = 0; I < P.Num(); ++I)
         {
             auto D = (P[FMath::Min(I + 1, P.Num() - 1)] - P[FMath::Max(0, I - 1)]).GetSafeNormal();
             FVector2D N(-D.Y, D.X);
-            Left.Add(P[I] + N * Width * .5);
-            Right.Add(P[I] - N * Width * .5);
+            Ring[I] = P[I] + N * Width * .5;
+            Ring[Ring.Num() - I - 1] = P[I] - N * Width * .5;
         }
-        FPath Ring = Left;
-        Algo::Reverse(Right);
-        Ring.Append(Right);
         Line(Ring, 1.2, true);
     }
     void Shield(FVector2D O, float Size, bool Filled) const
     {
-        FPath P = {{32, 3}, {58, 13}};
-        AppendCurve(P, {57, 38}, {48, 52}, {32, 62});
-        AppendCurve(P, {16, 52}, {7, 38}, {6, 13});
-        P.Add({32, 3});
-        P.Pop();
-        Line(Transform(P, O, Size), FMath::Max(1.2f, Size * .035f), true);
+        // Cache only normalized outlines. Layout, tint and fill still follow live widget state.
+        static const FPath Outline = [] {
+            FPath P = {{32, 3}, {58, 13}};
+            AppendCurve(P, {57, 38}, {48, 52}, {32, 62});
+            AppendCurve(P, {16, 52}, {7, 38}, {6, 13});
+            return P;
+        }();
+        Line(Transform(Outline, O, Size), FMath::Max(1.2f, Size * .035f), true);
         if (Filled)
         {
-            FPath Inner;
-            for (auto V : P)
-                Inner.Add(FVector2D(32, 30) + (V - FVector2D(32, 30)) * .78);
+            static const FPath Inner = [] {
+                FPath P = Outline;
+                for (auto &V : P)
+                    V = FVector2D(32, 30) + (V - FVector2D(32, 30)) * .78;
+                return P;
+            }();
             Fill(Transform(Inner, O, Size));
         }
     }
     void Wind(FVector2D O, float Size, bool Filled) const
     {
-        FPath A = {{5, 22}, {35, 22}};
-        AppendCurve(A, {60, 22}, {58, 3}, {45, 6});
-        AppendCurve(A, {34, 8}, {37, 18}, {44, 15});
-        FPath B = {{3, 34}, {47, 34}};
-        AppendCurve(B, {70, 34}, {66, 17}, {56, 21});
-        FPath C = {{12, 46}, {35, 46}};
-        AppendCurve(C, {58, 46}, {57, 64}, {44, 60});
-        AppendCurve(C, {33, 57}, {37, 51}, {43, 54});
-        for (auto *P : {&A, &B, &C})
-            Ribbon(Transform(*P, O, Size), Size * .078f, Filled);
+        static const TArray<FPath> Strokes = [] {
+            FPath A = {{5, 22}, {35, 22}};
+            AppendCurve(A, {60, 22}, {58, 3}, {45, 6});
+            AppendCurve(A, {34, 8}, {37, 18}, {44, 15});
+            FPath B = {{3, 34}, {47, 34}};
+            AppendCurve(B, {70, 34}, {66, 17}, {56, 21});
+            FPath C = {{12, 46}, {35, 46}};
+            AppendCurve(C, {58, 46}, {57, 64}, {44, 60});
+            AppendCurve(C, {33, 57}, {37, 51}, {43, 54});
+            return TArray<FPath>{A, B, C};
+        }();
+        for (const FPath &P : Strokes)
+            Ribbon(Transform(P, O, Size), Size * .078f, Filled);
     }
     void Gun(FVector2D O, float Size, bool Filled) const
     {
-        FPath P = {{4, 16}, {59, 16}, {59, 28}, {36, 28}, {33, 34}, {25, 34}, {30, 55}, {15, 55}, {9, 29}, {4, 29}};
+        static const FPath P = {{4, 16}, {59, 16}, {59, 28}, {36, 28}, {33, 34}, {25, 34}, {30, 55}, {15, 55}, {9, 29}, {4, 29}};
         auto T = Transform(P, O, Size);
         if (Filled)
-            Fill(T);
+            Fill(MoveTemp(T));
         else
             Line(T, 2, true);
         Line(Transform({{30, 29}, {31, 36}, {39, 36}, {42, 28}}, O, Size), 1.8);
     }
     void Bullet(FVector2D O, float Width, float Height, bool Filled) const
     {
-        FPath P = {{13, 60}, {13, 22}};
-        AppendCurve(P, {13, 13}, {22, 5}, {32, 2});
-        AppendCurve(P, {42, 5}, {51, 13}, {51, 22});
-        P.Add({51, 60});
+        static const FPath P = [] {
+            FPath Path = {{13, 60}, {13, 22}};
+            AppendCurve(Path, {13, 13}, {22, 5}, {32, 2});
+            AppendCurve(Path, {42, 5}, {51, 13}, {51, 22});
+            Path.Add({51, 60});
+            return Path;
+        }();
         FPath T;
+        T.Reserve(P.Num());
         for (auto V : P)
             T.Add(O + FVector2D(V.X * Width / 64., V.Y * Height / 64.));
         if (Filled)
-            Fill(T);
+            Fill(MoveTemp(T));
         else
             Line(T, 1.4, true);
     }
     void Snap(FVector2D O, float Size, bool Filled) const
     {
-        FPath Hand = {{22, 60}, {15, 48}, {12, 38}, {17, 33}, {26, 42}, {22, 20}, {27, 16},
+        static const FPath Hand = {{22, 60}, {15, 48}, {12, 38}, {17, 33}, {26, 42}, {22, 20}, {27, 16},
                       {32, 20}, {36, 37}, {39, 28}, {44, 26}, {49, 31}, {49, 45}, {43, 60}};
         auto T = Transform(Hand, O, Size);
         if (Filled)
-            Fill(T);
+            Fill(MoveTemp(T));
         else
             Line(T, 2, true);
         Line(Transform({{37, 14}, {42, 4}}, O, Size), 2);
@@ -342,7 +373,7 @@ void UAbilityHUDWidget::RefreshState()
     auto *Player = GetOwningPlayerPawn();
     if (!Player || ReadNumber(ReadObject(Player, TEXT("AC_PlayerHealth")), TEXT("CurrentHealth")) <= 0)
         return;
-    auto IDs = Purchased(this);
+    const auto Unlocks = Purchased(this);
     auto *Combat = ReadObject(Player, TEXT("AC_CombatSystem"));
     if (Combat)
     {
@@ -358,7 +389,7 @@ void UAbilityHUDWidget::RefreshState()
         MaxBlockHits = FMath::Clamp(int(ReadNumber(Combat, TEXT("MaxBlockHits"))), 0, 64);
         RemainingBlockHits = FMath::Clamp(int(ReadNumber(Combat, TEXT("RemainingBlockHits"))), 0, MaxBlockHits);
     }
-    if (IDs.Contains(TEXT("BaseTree_Main3")))
+    if (Unlocks.Dash)
     {
         FAbilityHUDEntry E;
         E.Symbol = EAbilityHUDSymbol::Wind;
@@ -370,7 +401,7 @@ void UAbilityHUDWidget::RefreshState()
         Entries.Add(E);
     }
     if (auto *C = Player->FindComponentByClass<UBountyHunterComponent>())
-        if (IDs.Contains(TEXT("BountyHunter_Unlock")))
+        if (Unlocks.BountyHunter)
         {
             FAbilityHUDEntry E;
             E.Symbol = EAbilityHUDSymbol::Gun;
@@ -381,7 +412,7 @@ void UAbilityHUDWidget::RefreshState()
             Entries.Add(E);
         }
     if (auto *C = Player->FindComponentByClass<UEntertainerComponent>())
-        if (IDs.Contains(TEXT("Entertainer_Unlock")))
+        if (Unlocks.Entertainer)
         {
             FAbilityHUDEntry E;
             E.Symbol = EAbilityHUDSymbol::Snap;

@@ -215,7 +215,10 @@ void AProgressEnemyCharacter::Tick(float Delta)
     APawn* Player = UGameplayStatics::GetPlayerPawn(this, 0);
     if (IsLivingPlayer(Player)) UProgressEnemyPlayerBridge::FindOrAdd(Player);
     bVisible = Sees(Player);
-    const bool Near = IsLivingPlayer(Player) && FVector::DistSquared(GetActorLocation(), Player->GetActorLocation()) <= FMath::Square(ProximityRadius) && HasClearPathTo(Player);
+    // Sees already checked the same line of sight this tick. Proximity also works behind us.
+    const bool Near = IsLivingPlayer(Player) &&
+        FVector::DistSquared(GetActorLocation(), Player->GetActorLocation()) <= FMath::Square(ProximityRadius) &&
+        (bVisible || HasClearPathTo(Player));
     ProximityTime = Near ? ProximityTime + Delta : 0;
     if (bVisible || ProximityTime >= ProximityNoticeSeconds)
     {

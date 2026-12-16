@@ -227,8 +227,10 @@ FString UEntertainerComponent::Rank() const
 }
 bool UEntertainerComponent::ValidTarget(AActor *Target) const
 {
-    return Target != GetOwner() && Health(Target) && Number(Health(Target), TEXT("CurrentHealth")) > 0 &&
-           !Flag(Health(Target), TEXT("FinisherActive"));
+    if (Target == GetOwner())
+        return false;
+    auto *H = Health(Target);
+    return H && Number(H, TEXT("CurrentHealth")) > 0 && !Flag(H, TEXT("FinisherActive"));
 }
 AActor *UEntertainerComponent::SelectTarget() const
 {
@@ -317,29 +319,31 @@ bool UEntertainerComponent::CompleteCapture(UEntertainerCaptureBridge *Bridge, A
         if (CastStats.Fright)
             Frighten(Projection->GetActorLocation());
         // Queue extras only after primary success. A busy pool or invalid extra never cancels the primary.
-        TArray<AActor *> Candidates;
-        for (TActorIterator<AActor> I(GetWorld()); I; ++I)
-            if (*I != Target && ValidTarget(*I) &&
-                FVector::DistSquared(I->GetActorLocation(), Target->GetActorLocation()) <=
-                    FMath::Square(CastStats.SecondaryRadius))
-                Candidates.Add(*I);
-        Candidates.Sort([&](const AActor &A, const AActor &B) {
-            return FVector::DistSquared(A.GetActorLocation(), Target->GetActorLocation()) <
-                   FVector::DistSquared(B.GetActorLocation(), Target->GetActorLocation());
-        });
-        int Extra = 0;
-        for (auto *A : Candidates)
+        if (CastStats.Targets > 1)
         {
-            if (Extra >= CastStats.Targets - 1)
-                break;
-            auto *B = FreeRig(GetWorld());
-            if (!B)
-                break;
-            if (B->ValidateProjection(A) && B->Reserve(this, A, CastToken, false))
+            TArray<AActor *> Candidates;
+            for (TActorIterator<AActor> I(GetWorld()); I; ++I)
+                if (*I != Target && FVector::DistSquared(I->GetActorLocation(), Target->GetActorLocation()) <=
+                                        FMath::Square(CastStats.SecondaryRadius) && ValidTarget(*I))
+                    Candidates.Add(*I);
+            Candidates.Sort([&](const AActor &A, const AActor &B) {
+                return FVector::DistSquared(A.GetActorLocation(), Target->GetActorLocation()) <
+                       FVector::DistSquared(B.GetActorLocation(), Target->GetActorLocation());
+            });
+            int Extra = 0;
+            for (auto *A : Candidates)
             {
-                Captures.Add(B);
-                ++Extra;
-                B->Start();
+                if (Extra >= CastStats.Targets - 1)
+                    break;
+                auto *B = FreeRig(GetWorld());
+                if (!B)
+                    break;
+                if (B->ValidateProjection(A) && B->Reserve(this, A, CastToken, false))
+                {
+                    Captures.Add(B);
+                    ++Extra;
+                    B->Start();
+                }
             }
         }
     }
@@ -363,8 +367,8 @@ bool UEntertainerComponent::CompleteCapture(UEntertainerCaptureBridge *Bridge, A
 void UEntertainerComponent::Frighten(FVector Center)
 {
     for (TActorIterator<AActor> I(GetWorld()); I; ++I)
-        if (ValidTarget(*I) &&
-            FVector::DistSquared(I->GetActorLocation(), Center) <= FMath::Square(CastStats.FrightRadius))
+        if (FVector::DistSquared(I->GetActorLocation(), Center) <= FMath::Square(CastStats.FrightRadius) &&
+            ValidTarget(*I))
         {
             auto *S = I->FindComponentByClass<UBountyHunterTargetComponent>();
             if (!S)

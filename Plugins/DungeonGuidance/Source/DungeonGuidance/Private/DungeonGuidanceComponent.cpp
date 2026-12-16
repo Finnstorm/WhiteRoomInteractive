@@ -505,12 +505,19 @@ bool UDungeonGuidanceComponent::LocalWalkPath(FVector Start, FVector End, AActor
     }
     return true;
 }
-bool UDungeonGuidanceComponent::ScentSegmentClear(FVector A, FVector B) const
+namespace
+{
+bool IsScentPathClear(UWorld *World, FVector A, FVector B, float Radius, const FCollisionQueryParams &Query)
 {
     FHitResult Hit;
-    return !GetWorld()->SweepSingleByChannel(
-        Hit, A, B, FQuat::Identity, ECC_Visibility,
-        FCollisionShape::MakeSphere(FMath::Max(3.f, SmellRadius + SmellWaveAmplitude + 3)), QueryParams());
+    return !World->SweepSingleByChannel(Hit, A, B, FQuat::Identity, ECC_Visibility,
+                                        FCollisionShape::MakeSphere(Radius), Query);
+}
+} // namespace
+
+bool UDungeonGuidanceComponent::ScentSegmentClear(FVector A, FVector B) const
+{
+    return IsScentPathClear(GetWorld(), A, B, FMath::Max(3.f, SmellRadius + SmellWaveAmplitude + 3), QueryParams());
 }
 bool UDungeonGuidanceComponent::LocalScentPath(FVector Start, FVector End, AActor *Room, TArray<FVector> &Out,
                                                bool FinalGoal) const
@@ -522,14 +529,29 @@ bool UDungeonGuidanceComponent::LocalScentPath(FVector Start, FVector End, AActo
         return false;
     const FVector Height(0, 0, SmellHeightAboveFloor);
     FVector S = Start + Height, E = GroundEnd + Height;
-    FBox2D ScentBounds(ForceInit);ScentBounds+=FVector2D(S);ScentBounds+=FVector2D(E);
-    if(Room)for(auto* Box:RoomBoxes(Room)){auto Bounds=Box->Bounds.GetBox();ScentBounds+=FVector2D(Bounds.Min);ScentBounds+=FVector2D(Bounds.Max);}
-    ScentBounds=ScentBounds.ExpandBy(FMath::Max(100.f,RouteGridSize));
-    if (ScentSegmentClear(S, E))
+    // The local search is synchronous. Resolve the current player, objective and ignored
+    // components once here, then look them up again on the next search.
+    const FCollisionQueryParams Query = QueryParams();
+    const float Radius = FMath::Max(3.f, SmellRadius + SmellWaveAmplitude + 3);
+    auto Clear = [World = GetWorld(), Radius, &Query](FVector A, FVector B) {
+        return IsScentPathClear(World, A, B, Radius, Query);
+    };
+    if (Clear(S, E))
     {
         Out = {S - Height, E - Height};
         return true;
     }
+
+    FBox2D ScentBounds(ForceInit);
+    ScentBounds += FVector2D(S);
+    ScentBounds += FVector2D(E);
+    for (auto *Box : RoomBoxes(Room))
+    {
+        const auto Bounds = Box->Bounds.GetBox();
+        ScentBounds += FVector2D(Bounds.Min);
+        ScentBounds += FVector2D(Bounds.Max);
+    }
+    ScentBounds = ScentBounds.ExpandBy(FMath::Max(100.f, RouteGridSize));
     struct FCell
     {
         FIntVector Key;
@@ -558,7 +580,7 @@ bool UDungeonGuidanceComponent::LocalScentPath(FVector Start, FVector End, AActo
             break;
         auto C = N[Best];
         N[Best].Closed = true;
-        if (FVector::Distance(C.P, E) < Grid * 1.8 && ScentSegmentClear(C.P, E))
+        if (FVector::Distance(C.P, E) < Grid * 1.8 && Clear(C.P, E))
         {
             Found = Best;
             break;
@@ -574,22 +596,24 @@ bool UDungeonGuidanceComponent::LocalScentPath(FVector Start, FVector End, AActo
             // bounds the search; actual collision sweeps bound the floating trail vertically.
             if (!ScentBounds.IsInside(FVector2D(P)))
                 continue;
-            if (!ScentSegmentClear(C.P, P))
-                continue;
             FIntVector K(FMath::RoundToInt((P.X - S.X) / Grid), FMath::RoundToInt((P.Y - S.Y) / Grid),
                          FMath::RoundToInt((P.Z - S.Z) / Grid));
             float Cost = C.Cost + Offset.Size() + FMath::Abs(Offset.Z)*.65f + FMath::Abs(P.Z-E.Z)*.06f;
-            int *Old = Seen.Find(K);
+            const int *Old = Seen.Find(K);
+            // Equal-cost revisits retain the first parent. A collision sweep can only
+            // affect the search for new cells or a strictly better route to a cell.
+            if (Old && !(Cost < N[*Old].Cost))
+                continue;
+            if (!Clear(C.P, P))
+                continue;
+
             if (Old)
             {
                 auto &V = N[*Old];
-                if (Cost < V.Cost)
-                {
-                    V.Cost = Cost;
-                    V.F = Cost + FVector::Distance(P, E);
-                    V.Parent = Best;
-                    V.Closed = false;
-                }
+                V.Cost = Cost;
+                V.F = Cost + FVector::Distance(P, E);
+                V.Parent = Best;
+                V.Closed = false;
             }
             else
             {
@@ -615,7 +639,7 @@ bool UDungeonGuidanceComponent::LocalScentPath(FVector Start, FVector End, AActo
         Out.Add(Reverse[I] - Height);
         int J = Reverse.Num() - 1;
         for (; J > I + 1; --J)
-            if (ScentSegmentClear(Reverse[I], Reverse[J]))
+            if (Clear(Reverse[I], Reverse[J]))
                 break;
         I = J > I ? J : I + 1;
     }
